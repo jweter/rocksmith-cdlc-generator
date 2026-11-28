@@ -1141,3 +1141,52 @@ Reality question. Slice 44 remains `CHECKED_BUT_PREREQUISITES_UNVERIFIED`
 neither of which is done; slice 49 is blocked behind 44 the same way. No
 model execution, audio/media, or production musical-correctness logic was
 touched.
+
+## #796 receipt reconciliation for slices 42/43 (2026-11-28)
+
+A scheduled session's live GitHub state check before picking new work
+found PR #836 (slice 42, "Shared clock three-role switch", merged
+2026-11-27) and PR #837 (slice 43, "String/fret ergonomic path", merged
+2026-11-28) both already on `main` with fresh exact-head CI green on each
+PR's own head (independently re-verified via the GitHub API's check-runs
+endpoint, not trusted from PR prose: CI, Windows Desktop, Golden
+Verification, Security, Control Plane, Execution Director and Slice Queue
+Integrity). Exactly the #824/#835 gap this file already documents for
+earlier batches had recurred: neither got a follow-up binding PR, so
+`engineering/rocksmith-slice-dependencies.json` had no receipt for either
+and both public issue #796 checkboxes were still unchecked. This left
+`next_slice_number` stuck at 42 in any real (non-synthetic-test) run, and
+meant slices 44 and 49 — which already carried receipts from the prior
+38/39/44/49/52/53/60 reconciliation but gate on 42/43 — still classified
+as `CHECKED_BUT_PREREQUISITES_UNVERIFIED` rather than `MERGED_VERIFIED`.
+
+Added receipts for slices 42 and 43, each bound to its real PR head/merge
+SHA and a `reviewed_item_sha256` recomputed from the live issue #796 body
+(fetched fresh via the GitHub issue-read API immediately before this
+change — its `queue_fingerprint` is unchanged, confirming the issue text
+itself did not drift, only its receipt/checkbox bookkeeping was behind).
+Checked both corresponding boxes on issue #796. Updated this repository's
+own `docs/project-status.yaml` `shared_clock_three_role_switch` block
+(which still said "pending"/"not yet reconciled") and added a new
+`string_fret_ergonomic_path` block, since PR #837 had explicitly left
+`docs/project-status.yaml` untouched.
+
+Verification: `python scripts/check_automation_readiness.py` passes;
+`tests/test_slice_readiness.py` (105 tests, up from 103 — 2 new
+parametrize rows, updated receipt-count/`next_slice_number` assertions,
+and the existing slice-35-staleness cascade test extended to cover
+42/43/44/49) and `tests/test_slice_queue_integrity.py` (14 tests) all
+pass, 105/105. Independently re-ran `validate_contract`/`classify_queue`
+against the real live issue #796 body and confirmed zero
+`reviewed_item_sha256` mismatches across all 37 receipts and
+`next_slice_number == 45` (Packaged first-note original-clock sentinel).
+Full repository suite ran GREEN with a real Tk available for the first
+time in this sandbox (`python3-tk` was installed during this session):
+3139 passed, 11 skipped, 0 failed.
+
+Not done: did not re-verify whether PR #836/#837's merged code still
+satisfies the exact current wording of slices 42/43 beyond the hash
+binding itself — the unchanged `queue_fingerprint` proves the wording did
+not move, so this is pure receipt bookkeeping, not a reopened Product
+Reality question. No model execution, audio/media, or production
+musical-correctness logic was touched.
