@@ -796,6 +796,17 @@ string_fret_ergonomic_path:
   regression: "tests/test_fretboard_ergonomic_path.py (7 tests): explicit position never moved even with a cheaper alternative; ambiguous event pulled toward an explicit anchor; fully-ambiguous phrase resolved to the hand-verified minimal-cost path; pitch-inconsistent declared position left unmutated; single-event tie-break determinism; JSON round-trip; empty-inventory edge case"
   not_yet_built: "No change to chart generation, export, or authoring; no real guitar fingering/capo evidence; does not address slice 42 (shared clock three-role switch, separately merged) or slice 51 (three-role packaged PSARC product truth)."
 
+packaged_first_note_clock_sentinel:
+  tracking_issue: 796
+  checklist_slices: [45]
+  implementation_pr: 839
+  implementation_stage: "Opened as PR #839; pending fresh exact-head CI and independent review, not yet merged. Per this repository's established receipt-binding-is-a-separate-followup-PR precedent (see canonical_receipt_hash_defect_fix / canonical_slice_38_39_44_49_52_53_60_reconciliation / canonical_slice_42_43_reconciliation above), this PR does not touch engineering/rocksmith-slice-dependencies.json and does not check the issue #796 slice 45 checkbox; both happen only after independent verification of a real merge."
+  scope: "Closes the gap the already-merged auto_cdlc_truth/auto_cdlc_truth_benchmark standalone fixture (two-bar-phase-sentinel-v1) left open: that fixture only ever compared pre-package transcription/tempo objects and never exercised build_rocksmith_bass_xml/export_project_bass_authoring at all, so a timing bug introduced purely in XML export could not have been caught. This slice runs the known-truth fixture through the actual production map_bass_transcription -> build_rocksmith_bass_xml path, reads the first note's clock time back out of the real exported Rocksmith arrangement XML (the literal content handed to the external cdlc-pack.exe packager), and compares it against the independently known onset."
+  production_source: "src/rocksmith_cdlc_generator/packaged_first_note_sentinel.py: packaged_first_note_time_seconds() and verify_packaged_first_note_clock()"
+  failure_controls: "Fails closed (PackagedFirstNoteError) on a missing, malformed, or note-less packaged XML rather than returning a false PASS; tolerance_seconds must be positive."
+  regression: "tests/test_packaged_first_note_sentinel.py (7 tests): packaged XML first note matches known-truth onset; a deliberate +/-2-bar (4.0s at the fixture's 120 BPM) displacement reaching the actual packaged XML -- not just the pre-package transcription -- is caught via PACKAGED_FIRST_NOTE_OUT_OF_PHASE; missing/empty/malformed packaged XML fails closed; non-positive tolerance is rejected."
+  not_yet_built: "No real PSARC/SNG binary build (cdlc-pack.exe and the .NET PSARC bridge both require Windows and are unavailable in this Linux sandbox; see upstream_packager.py/psarc_verification.py), no real-song accuracy, no Lead/Rhythm parity, no Windows Home network isolation, no Rocksmith gameplay. Does not address slice 46 (later landmark drift sentinel), slice 48 (click/audio export sync), slice 50 (unattended Windows GUI smoke), slice 51 (three-role packaged PSARC product truth) or slice 54 (milestone gameplay acceptance)."
+
 canonical_slice_42_43_reconciliation:
   tracking_issue: 796
   checklist_slices: [42, 43]
