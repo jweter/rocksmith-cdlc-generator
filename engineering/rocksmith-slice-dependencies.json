@@ -690,6 +690,20 @@
       "head_sha": "7c108a34a939d1776476b8b6204fce82074ad713",
       "merge_sha": "8a3874f7100f644d5066a1c14c65a429e30dbdf6",
       "reviewed_item_sha256": "3a5758999c45f9680c96bdd176602d851396e1a5fa627d7611bbf3c9afca24c3"
+    },
+    {
+      "slice": 42,
+      "pr": 836,
+      "head_sha": "923301531d0d9934357851dbaffa7e7e3c3d7955",
+      "merge_sha": "0036ed3fe48708b6482ca9f345b446350053b8d6",
+      "reviewed_item_sha256": "7063f060f56ed287dc3a09e803d6eebefcb14258c894dbdf6158ee43c4b172a1"
+    },
+    {
+      "slice": 43,
+      "pr": 837,
+      "head_sha": "20c675f1f63d6298f7444388c8efbecb02351e39",
+      "merge_sha": "09a119159faa3c4f37cea04158c549f8ca02bfed",
+      "reviewed_item_sha256": "2517659b9a1d51912f9798149fdd973586b26365a3028608e951a92955dab466"
     }
   ],
   "reviewed_queue_git_blob_sha": "bede0eadcdd9386bed5826cf224a9234ae42f80d"

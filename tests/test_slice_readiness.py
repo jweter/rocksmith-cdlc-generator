@@ -102,8 +102,8 @@ def test_contract_covers_every_id_and_has_no_cycles():
     contract = _contract()
     validate_contract(contract)
     assert [r["slice"] for r in contract["rules"]] == list(range(1, 63))
-    assert len(contract["receipts"]) == 35
-    assert len({r["slice"] for r in contract["receipts"]}) == 35
+    assert len(contract["receipts"]) == 37
+    assert len({r["slice"] for r in contract["receipts"]}) == 37
 
 
 def test_verified_merge_proof_unlocks_one_specific_next_slice():
@@ -114,7 +114,7 @@ def test_verified_merge_proof_unlocks_one_specific_next_slice():
     proof = verified_completion_ids(contract, records, _fake_github(contract))
     assert proof == frozenset(done)
     report = classify_queue(body, contract, proof)
-    assert report["next_slice_number"] == 42  # Next slice after reconciling #825/#827-831/#833 receipts
+    assert report["next_slice_number"] == 45  # Next slice after reconciling #836/#837 (42/43) receipts
     assert 10 in report["verified_completed_numbers"]
     assert 21 in report["verified_completed_numbers"]
     assert 28 in report["verified_completed_numbers"]
@@ -124,7 +124,10 @@ def test_verified_merge_proof_unlocks_one_specific_next_slice():
     assert 32 in report["verified_completed_numbers"]  # Exact-head merge and acceptance proof from #814
     assert 38 in report["verified_completed_numbers"]  # Exact-head merge and acceptance proof from #825
     assert 39 in report["verified_completed_numbers"]  # Exact-head merge and acceptance proof from #831
-    assert 44 in report["checked_but_unverified_numbers"]  # Depends on unreceipted #42/#43
+    assert 42 in report["verified_completed_numbers"]  # Exact-head merge and acceptance proof from #836
+    assert 43 in report["verified_completed_numbers"]  # Exact-head merge and acceptance proof from #837
+    assert 44 in report["verified_completed_numbers"]  # Unblocked now that 42/43 are receipted
+    assert 49 in report["verified_completed_numbers"]  # Unblocked now that 44 is admitted
     assert report["auto_execution_authorized"] is False
     assert report["model_execution_authorized"] is False
     assert report["musical_pass_proven"] is False
@@ -258,7 +261,7 @@ def test_director_takes_only_current_issue_with_independent_git_proof(monkeypatc
     policy, evidence = director._admit_next_canonical_slice(clean)
     assert policy["state"] == "EXECUTE_NEXT_SLICE"
     assert policy["allow_new_slice"] is True
-    assert policy["next_slice_number"] == 42
+    assert policy["next_slice_number"] == 45
     assert policy["advisory_only"] is True
     assert evidence["model_execution_authorized"] is False
 
@@ -349,7 +352,7 @@ def test_reviewed_queue_revision_missing_or_mismatched_blocks_instead_of_guessin
 def test_live_repository_receipt_graph_has_sha_format():
     raw = json.loads(CONTRACT.read_text(encoding="utf-8"))
     assert len(raw["reviewed_queue_git_blob_sha"]) == 40
-    assert len(raw["receipts"]) == 35
+    assert len(raw["receipts"]) == 37
     assert all(len(x["reviewed_item_sha256"]) == 64 for x in raw["receipts"])
 
 
@@ -364,7 +367,7 @@ def test_latest_successful_ci_run_wins_even_if_older_attempt_was_repeated(scenar
     )
     assert confirmed == frozenset(done)
     report = classify_queue(body, contract, confirmed)
-    assert report["next_slice_number"] == 42
+    assert report["next_slice_number"] == 45
 
 
 @pytest.mark.parametrize(("slice_id", "pr", "head", "merge", "title", "criterion"), [
@@ -430,6 +433,14 @@ def test_latest_successful_ci_run_wins_even_if_older_attempt_was_repeated(scenar
      "8a3874f7100f644d5066a1c14c65a429e30dbdf6",
      "Role-parity export regression",
      "All three arrangements have matched song duration and validated events"),
+    (42, 836, "923301531d0d9934357851dbaffa7e7e3c3d7955",
+     "0036ed3fe48708b6482ca9f345b446350053b8d6",
+     "Shared clock three-role switch",
+     "Bass/Lead/Rhythm UI switch never retains stale playback focus"),
+    (43, 837, "20c675f1f63d6298f7444388c8efbecb02351e39",
+     "09a119159faa3c4f37cea04158c549f8ca02bfed",
+     "String/fret ergonomic path",
+     "Phrase-level choices respect explicit score fingering"),
 ])
 def test_reconciled_receipt_binds_independent_pr_and_reviewed_acceptance(
     slice_id: int, pr: int, head: str, merge: str, title: str, criterion: str,
@@ -440,7 +451,7 @@ def test_reconciled_receipt_binds_independent_pr_and_reviewed_acceptance(
     assert receipt["pr"] == pr
     assert receipt["head_sha"] == head
     assert receipt["merge_sha"] == merge
-    if slice_id in (38, 39, 44):
+    if slice_id in (38, 39, 42, 43, 44):
         group = "D"
     elif slice_id in (49, 52, 53):
         group = "E"
@@ -533,7 +544,7 @@ def test_slice28_original_head_ci_receipt_cannot_be_forged(failure: str):
     report = classify_queue(body, contract, proof)
     assert 28 in report["checked_but_unverified_numbers"]
     assert 28 not in report["verified_completed_numbers"]
-    assert report["next_slice_number"] == 42
+    assert report["next_slice_number"] == 45
     assert not report["model_execution_authorized"]
 
 
@@ -552,7 +563,7 @@ def test_slice31_receipt_cannot_borrow_stale_or_other_pr_ci(failure: str):
     report = classify_queue(body, contract, proof)
     assert 31 in report["checked_but_unverified_numbers"]
     assert 31 not in report["verified_completed_numbers"]
-    assert report["next_slice_number"] == 42
+    assert report["next_slice_number"] == 45
     assert not report["model_execution_authorized"]
 
 
@@ -571,7 +582,7 @@ def test_slice32_merge_receipt_requires_its_own_exact_head_checks(failure: str):
     report = classify_queue(body, contract, proof)
     assert 32 in report["checked_but_unverified_numbers"]
     assert 32 not in report["verified_completed_numbers"]
-    assert report["next_slice_number"] == 42
+    assert report["next_slice_number"] == 45
     assert not report["model_execution_authorized"]
 
 
@@ -588,7 +599,7 @@ def test_slice35_untrusted_original_head_blocks_dependent_tuning_work(failure: s
     assert 35 not in verified
     assert 32 in verified
     report = classify_queue(body, contract, verified)
-    assert {35, 36, 37, 38, 39, 40, 41}.issubset(report["checked_but_unverified_numbers"])
+    assert {35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 49}.issubset(report["checked_but_unverified_numbers"])
     dependency = next(row for row in report["details"] if row["slice"] == 36)
     assert dependency["status"] == "CHECKED_BUT_PREREQUISITES_UNVERIFIED"
     assert 35 in dependency["missing_slices"]
@@ -613,6 +624,22 @@ def test_slice35_untrusted_original_head_blocks_dependent_tuning_work(failure: s
     harmonic_confusion = next(row for row in report["details"] if row["slice"] == 39)
     assert harmonic_confusion["status"] == "CHECKED_BUT_PREREQUISITES_UNVERIFIED"
     assert 38 in harmonic_confusion["missing_slices"]
+    # 42 (shared clock) depends directly on 35, and 43 (ergonomic path) on
+    # both 35 and 36; 44 transitively depends on 35 through 42/43, and 49
+    # transitively through 44 -- all four receipted/checked now, so a stale
+    # slice-35 parent demotes them the same way, not a bare BLOCKED gap.
+    shared_clock = next(row for row in report["details"] if row["slice"] == 42)
+    assert shared_clock["status"] == "CHECKED_BUT_PREREQUISITES_UNVERIFIED"
+    assert 35 in shared_clock["missing_slices"]
+    ergonomic_path = next(row for row in report["details"] if row["slice"] == 43)
+    assert ergonomic_path["status"] == "CHECKED_BUT_PREREQUISITES_UNVERIFIED"
+    assert 35 in ergonomic_path["missing_slices"]
+    role_parity = next(row for row in report["details"] if row["slice"] == 44)
+    assert role_parity["status"] == "CHECKED_BUT_PREREQUISITES_UNVERIFIED"
+    assert {42, 43}.issubset(role_parity["missing_slices"])
+    phantom_sustain = next(row for row in report["details"] if row["slice"] == 49)
+    assert phantom_sustain["status"] == "CHECKED_BUT_PREREQUISITES_UNVERIFIED"
+    assert 44 in phantom_sustain["missing_slices"]
     assert report["model_execution_authorized"] is False
 
 
