@@ -1,6 +1,6 @@
 # Editor on Fire parity roadmap
 
-Last reviewed: 2026-09-12 (Coda/Segno/Fine navigation-symbol unfolding closure)
+Last reviewed: 2026-12-04 (written-bar/realized-bar lookup table reaches the project CLI, item 16/C)
 
 ## Direction
 
@@ -329,6 +329,28 @@ Agreement between the two GP sources and EOF source interpretation strongly loca
       by its measure header's `tripletFeel` value, guarding against a future regression that
       mistakenly treats it as a timing multiplier.
 
+16. **Written-bar/realized-bar lookup table reaches the project CLI** (first slice of item C, below)
+    - `src/rocksmith_cdlc_generator/eof_realized_measure_numbering.py` composes two
+      already-audited pieces of evidence -- item 6's EOF-derived repeat/alternate-
+      ending/navigation-symbol playback-measure sequence (`eof_repeat_unfolding.py`) and the
+      occurrence-aware indexing of that sequence (`eof_realized_measure_position.py`) -- into
+      the specific written-bar <-> realized-bar lookup a human reviewer needs when a
+      recording-relative bar number (what they hear, or what a sparse EOF observation reports)
+      does not match the score's own written bar number; it ports no new EOF behavior itself;
+    - both directions resolve with explicit occurrence handling (`resolve_written_bar(bar,
+      occurrence=...)`, `resolve_realized_bar(bar)`), returning `None` rather than guessing a
+      neighboring bar when the requested one is absent;
+    - `src/rocksmith_cdlc_generator/eof_realized_measure_numbering_project.py` resolves the
+      project's own registered GP score and writes
+      `review/eof_realized_measure_numbering_report.json`, following the same project-local,
+      source-bound, never-rewrites-authority pattern as the rest-boundary/short-note-
+      truncation/export-boundary/repeat-unfolding writers;
+    - `cdlc-eof --check-realized-measure-numbering` (`eof_cli.py`) exposes it alongside the
+      existing evidence operations;
+    - still open, per item C's acceptance target below: comparing this lookup table against an
+      actual sparse EOF bar/beat observation, and surfacing realized bar numbers in Song
+      Workspace itself (this slice only builds and exposes the lookup table).
+
 ## Next high-value parity checks
 
 ### B. Rest, tie, and sustain boundaries (remaining slices)
@@ -354,6 +376,12 @@ remains open.
 ### C. Beat/measure numbering parity
 
 Expose the same realized measure position that EOF uses after repeats are unfolded. This is required for useful official-TAB synchronization and for diagnosing errors such as "audio is at bar 34 while generated material is at bar 36."
+
+Item 16 above builds and exposes the written-bar/realized-bar lookup table (`cdlc-eof
+--check-realized-measure-numbering`). Remaining scope: compare the lookup table against an
+actual sparse EOF bar/beat observation (no such fixture/compare operation exists yet, unlike
+item 4's recording-clock comparison), and surface realized bar numbers in Song Workspace's own
+Timeline/Arrangement Preview display, which currently shows only written measure numbers.
 
 Acceptance target: sparse EOF bar/beat observations resolve to the same realized bar and beat in Song Workspace.
 

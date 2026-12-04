@@ -43,3 +43,9 @@ def test_parser_accepts_repeat_unfolding_check() -> None:
     args = build_parser().parse_args(["project", "--check-repeat-unfolding"])
     assert str(args.project) == "project"
     assert args.check_repeat_unfolding is True
+
+
+def test_parser_accepts_realized_measure_numbering_check() -> None:
+    args = build_parser().parse_args(["project", "--check-realized-measure-numbering"])
+    assert str(args.project) == "project"
+    assert args.check_realized_measure_numbering is True

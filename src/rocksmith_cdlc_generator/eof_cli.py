@@ -5,16 +5,25 @@ from pathlib import Path
 
 from .eof_bridge import build_eof_launch_command, launch_project_score_in_eof
 from .eof_export_boundary_project import write_project_eof_export_boundary_report
-from .eof_fret_range_tolerance_project import write_project_eof_fret_range_tolerance_report
+from .eof_fret_range_tolerance_project import (
+    write_project_eof_fret_range_tolerance_report,
+)
 from .eof_hand_position_project import write_project_eof_hand_position_status
-from .eof_note_endpoint_resnap_project import write_project_eof_note_endpoint_resnap_report
+from .eof_note_endpoint_resnap_project import (
+    write_project_eof_note_endpoint_resnap_report,
+)
 from .eof_note_gap_project import write_project_eof_note_gap_report
 from .eof_project_report import write_project_eof_compatibility_report
+from .eof_realized_measure_numbering_project import (
+    write_project_eof_realized_measure_numbering_report,
+)
 from .eof_recording_clock import write_project_eof_recording_clock_report
 from .eof_repeat_unfolding_project import write_project_eof_repeat_unfolding_report
 from .eof_rest_boundary_project import write_project_eof_rest_boundary_report
 from .eof_score_triangulation import write_project_eof_score_triangulation_report
-from .eof_short_note_truncation_project import write_project_eof_short_note_truncation_report
+from .eof_short_note_truncation_project import (
+    write_project_eof_short_note_truncation_report,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -132,6 +141,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--check-realized-measure-numbering",
+        action="store_true",
+        help=(
+            "Build a written-bar/realized-bar lookup table from EOF-derived repeat/alternate-"
+            "ending/navigation-symbol unfolding and write "
+            "review/eof_realized_measure_numbering_report.json without launching EOF."
+        ),
+    )
+    parser.add_argument(
         "--instrument",
         choices=("bass", "lead", "rhythm"),
         default="bass",
@@ -163,6 +181,7 @@ def main() -> None:
         args.check_export_boundary,
         args.check_repeat_unfolding,
         args.check_fret_range_tolerance,
+        args.check_realized_measure_numbering,
     ]
     if sum(operations) > 1:
         raise SystemExit("Choose only one EOF evidence operation per invocation.")
@@ -260,6 +279,14 @@ def main() -> None:
         )
         print(report.model_dump_json(indent=2))
         print(f"Wrote advisory EOF fret-range-tolerance report: {destination}")
+        return
+    if args.check_realized_measure_numbering:
+        destination, report = write_project_eof_realized_measure_numbering_report(
+            args.project,
+            instrument=args.instrument,
+        )
+        print(report.model_dump_json(indent=2))
+        print(f"Wrote advisory EOF realized-measure-numbering report: {destination}")
         return
     if args.show_command:
         print(build_eof_launch_command(args.project, eof_executable=args.executable))
