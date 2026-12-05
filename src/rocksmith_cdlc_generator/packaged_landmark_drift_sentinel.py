@@ -13,13 +13,25 @@ becomes material later in the song. This module closes that complementary
 gap by comparing a note far from the start against its own independently
 known onset.
 
+The landmark note is identified by its ordinal position (``note_index``) in
+the packaged XML's own note order -- never by proximity to the expected
+time. An earlier revision of this module picked whichever packaged note was
+nearest ``expected_landmark_seconds``; when accumulated drift approaches the
+spacing between notes, that let drift alias onto an *adjacent* note and
+report a false PASS (the real landmark note had drifted past the search
+radius while an unrelated neighbor happened to land inside it). Binding to
+an independently known note index -- the same ordinal position the caller
+already knows from the known-truth source, since export preserves input
+note order -- cannot alias this way.
+
 The real private landmark time (and the owner's own recording it is derived
 from) stays local to that operator's own ``private_product_reality``
 scenario file -- see ``TimingCheckpoint``/``CheckpointObservation`` in
 ``private_product_reality.py`` -- and is never committed here; this module
 only proves the generic mechanism against a synthetic, copyright-free
-fixture, with ``expected_landmark_seconds`` supplied by the caller exactly
-like ``packaged_first_note_sentinel``'s ``expected_first_onset_seconds``.
+fixture, with ``expected_landmark_seconds``/``note_index`` supplied by the
+caller exactly like ``packaged_first_note_sentinel``'s
+``expected_first_onset_seconds``.
 
 Scope: this proves the packaging-input XML's own later note matches a
 synthetic known-truth onset. It does not prove real-song accuracy, the
@@ -41,12 +53,14 @@ class PackagedLandmarkDriftError(ValueError):
 
 
 def packaged_note_times_seconds(xml_path: Path) -> list[float]:
-    """Read every note's clock time from an exported Rocksmith arrangement XML.
+    """Read every note's clock time, in document order, from an exported
+    Rocksmith arrangement XML.
 
     ``xml_path`` must be the literal packaged-pipeline artifact produced by
     ``build_rocksmith_bass_xml``/``export_project_bass_authoring`` -- the same
     file handed to the external packager -- not a pre-package transcription
-    or tempo object.
+    or tempo object. Document order matches the input note order: the export
+    path never reorders or deduplicates notes.
     """
     xml_path = xml_path.expanduser().resolve()
     if not xml_path.is_file():
@@ -78,35 +92,42 @@ def packaged_note_times_seconds(xml_path: Path) -> list[float]:
     return times
 
 
+def packaged_note_time_at_index(xml_path: Path, note_index: int) -> float:
+    """Read one packaged note's clock time, identified by ordinal position.
+
+    ``note_index`` supports Python-style negative indexing (``-1`` is the
+    last note). Raises ``PackagedLandmarkDriftError`` (fails closed) when
+    ``note_index`` is out of range for the packaged XML's actual note count,
+    rather than silently substituting a different note.
+    """
+    times = packaged_note_times_seconds(xml_path)
+    resolved_index = note_index if note_index >= 0 else note_index + len(times)
+    if not 0 <= resolved_index < len(times):
+        raise PackagedLandmarkDriftError(
+            f"Packaged arrangement XML has {len(times)} note(s); "
+            f"note_index {note_index} is out of range"
+        )
+    return times[resolved_index]
+
+
 def verify_packaged_landmark_drift(
     xml_path: Path,
     expected_landmark_seconds: float,
+    note_index: int,
     *,
-    search_window_seconds: float = 1.0,
     tolerance_seconds: float = 0.01,
 ) -> dict[str, object]:
     """Compare a later packaged note's time against a known-truth landmark.
 
-    The nearest packaged note to ``expected_landmark_seconds`` within
-    ``search_window_seconds`` is treated as the landmark's packaged
-    counterpart. Raises ``PackagedLandmarkDriftError`` (fails closed) when no
-    packaged note falls inside that window at all, rather than silently
-    comparing against an unrelated note and reporting a misleading verdict.
+    ``note_index`` independently identifies which packaged note is the
+    landmark (see ``packaged_note_time_at_index``) -- it is never inferred
+    from proximity to ``expected_landmark_seconds``, which could otherwise
+    alias onto an unrelated neighboring note once drift approaches the
+    spacing between notes.
     """
     if tolerance_seconds <= 0:
         raise ValueError("tolerance_seconds must be positive")
-    if search_window_seconds <= 0:
-        raise ValueError("search_window_seconds must be positive")
-    times = packaged_note_times_seconds(xml_path)
-    candidates = [
-        t for t in times if abs(t - expected_landmark_seconds) <= search_window_seconds
-    ]
-    if not candidates:
-        raise PackagedLandmarkDriftError(
-            "No packaged note found within the landmark search window "
-            f"({expected_landmark_seconds}s +/- {search_window_seconds}s)"
-        )
-    packaged_seconds = min(candidates, key=lambda t: abs(t - expected_landmark_seconds))
+    packaged_seconds = packaged_note_time_at_index(xml_path, note_index)
     drift_error = packaged_seconds - float(expected_landmark_seconds)
     reasons: list[str] = []
     if abs(drift_error) > tolerance_seconds:
@@ -119,10 +140,10 @@ def verify_packaged_landmark_drift(
         "real_song_accuracy_proven": False,
         "binary_psarc_conversion_proven": False,
         "rocksmith_gameplay_proven": False,
+        "note_index": note_index,
         "expected_landmark_seconds": round(float(expected_landmark_seconds), 6),
         "packaged_landmark_seconds": round(packaged_seconds, 6),
         "drift_error_seconds": round(drift_error, 6),
-        "search_window_seconds": search_window_seconds,
         "tolerance_seconds": tolerance_seconds,
         "verdict": "FAIL" if reasons else "PASS",
         "failure_reasons": reasons,

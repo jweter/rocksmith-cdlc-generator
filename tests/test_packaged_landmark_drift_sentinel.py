@@ -29,6 +29,7 @@ from rocksmith_cdlc_generator.packaged_first_note_sentinel import (
 )
 from rocksmith_cdlc_generator.packaged_landmark_drift_sentinel import (
     PackagedLandmarkDriftError,
+    packaged_note_time_at_index,
     packaged_note_times_seconds,
     verify_packaged_landmark_drift,
 )
@@ -95,12 +96,16 @@ def _wide_tempo_map() -> TempoMap:
     )
 
 
+def _sorted_truth_notes(truth: dict[str, object]) -> list[dict[str, object]]:
+    return sorted(truth["bass_notes"], key=lambda note: float(note["onset_seconds"]))
+
+
 def _expected_first_onset(truth: dict[str, object]) -> float:
-    return min(float(note["onset_seconds"]) for note in truth["bass_notes"])
+    return _sorted_truth_notes(truth)[0]["onset_seconds"]
 
 
 def _expected_last_onset(truth: dict[str, object]) -> float:
-    return max(float(note["onset_seconds"]) for note in truth["bass_notes"])
+    return _sorted_truth_notes(truth)[-1]["onset_seconds"]
 
 
 def _transcription(
@@ -108,7 +113,7 @@ def _transcription(
 ) -> BassTranscription:
     first_onset = _expected_first_onset(truth)
     notes = []
-    for note in truth["bass_notes"]:
+    for note in _sorted_truth_notes(truth):
         onset = float(note["onset_seconds"])
         shift = drift_rate * (onset - first_onset)
         notes.append(
@@ -147,7 +152,7 @@ def test_packaged_xml_later_landmark_matches_known_truth_clock(tmp_path: Path) -
     xml_path = _build_packaged_xml(tmp_path, truth)
     expected_landmark = _expected_last_onset(truth)
 
-    report = verify_packaged_landmark_drift(xml_path, expected_landmark)
+    report = verify_packaged_landmark_drift(xml_path, expected_landmark, note_index=-1)
 
     assert report["verdict"] == "PASS"
     assert report["failure_reasons"] == []
@@ -173,7 +178,9 @@ def test_proportional_drift_invisible_at_first_note_is_caught_at_the_landmark(
     first_note_report = verify_packaged_first_note_clock(xml_path, expected_first)
     assert first_note_report["verdict"] == "PASS"
 
-    landmark_report = verify_packaged_landmark_drift(xml_path, expected_landmark)
+    landmark_report = verify_packaged_landmark_drift(
+        xml_path, expected_landmark, note_index=-1
+    )
     assert landmark_report["verdict"] == "FAIL"
     assert (
         "PACKAGED_LANDMARK_DRIFT_OUT_OF_TOLERANCE" in landmark_report["failure_reasons"]
@@ -183,15 +190,48 @@ def test_proportional_drift_invisible_at_first_note_is_caught_at_the_landmark(
     )
 
 
-def test_landmark_outside_search_window_fails_closed(tmp_path: Path) -> None:
+def test_large_drift_does_not_alias_onto_an_adjacent_note(tmp_path: Path) -> None:
+    """A drift large enough to approach the spacing between notes must not
+    let an index-identified landmark be silently satisfied by a neighboring
+    note's time landing near the originally expected clock position."""
+    truth = _fixture(tmp_path)
+    drift_rate = 0.5 / 19  # produces ~0.513s of drift at the last note
+    xml_path = _build_packaged_xml(tmp_path, truth, drift_rate=drift_rate)
+    expected_first = _expected_first_onset(truth)
+    expected_landmark = _expected_last_onset(truth)
+    expected_drift = drift_rate * (expected_landmark - expected_first)
+    assert expected_drift > 0.5
+
+    # The penultimate note's *drifted* packaged time lands suspiciously close
+    # to the last note's *undrifted* expected time -- proximity-based
+    # matching would alias onto it and report a false PASS.
+    times = packaged_note_times_seconds(xml_path)
+    assert abs(times[-2] - expected_landmark) < 0.01
+
+    landmark_report = verify_packaged_landmark_drift(
+        xml_path, expected_landmark, note_index=-1
+    )
+    assert landmark_report["verdict"] == "FAIL"
+    assert (
+        "PACKAGED_LANDMARK_DRIFT_OUT_OF_TOLERANCE" in landmark_report["failure_reasons"]
+    )
+    assert landmark_report["packaged_landmark_seconds"] == pytest.approx(
+        times[-1], abs=1e-6
+    )
+    assert landmark_report["drift_error_seconds"] == pytest.approx(
+        expected_drift, abs=0.01
+    )
+
+
+def test_out_of_range_note_index_fails_closed(tmp_path: Path) -> None:
     truth = _fixture(tmp_path)
     xml_path = _build_packaged_xml(tmp_path, truth)
-    far_from_any_note = _expected_last_onset(truth) + 100.0
+    note_count = len(packaged_note_times_seconds(xml_path))
 
-    with pytest.raises(PackagedLandmarkDriftError, match="search window"):
-        verify_packaged_landmark_drift(
-            xml_path, far_from_any_note, search_window_seconds=1.0
-        )
+    with pytest.raises(PackagedLandmarkDriftError, match="out of range"):
+        packaged_note_time_at_index(xml_path, note_count)
+    with pytest.raises(PackagedLandmarkDriftError, match="out of range"):
+        packaged_note_time_at_index(xml_path, -note_count - 1)
 
 
 def test_missing_packaged_xml_fails_closed(tmp_path: Path) -> None:
@@ -221,14 +261,5 @@ def test_zero_or_negative_tolerance_is_rejected(tmp_path: Path) -> None:
     xml_path = _build_packaged_xml(tmp_path, truth)
     with pytest.raises(ValueError, match="tolerance_seconds must be positive"):
         verify_packaged_landmark_drift(
-            xml_path, _expected_last_onset(truth), tolerance_seconds=0.0
-        )
-
-
-def test_zero_or_negative_search_window_is_rejected(tmp_path: Path) -> None:
-    truth = _fixture(tmp_path)
-    xml_path = _build_packaged_xml(tmp_path, truth)
-    with pytest.raises(ValueError, match="search_window_seconds must be positive"):
-        verify_packaged_landmark_drift(
-            xml_path, _expected_last_onset(truth), search_window_seconds=0.0
+            xml_path, _expected_last_onset(truth), note_index=-1, tolerance_seconds=0.0
         )
