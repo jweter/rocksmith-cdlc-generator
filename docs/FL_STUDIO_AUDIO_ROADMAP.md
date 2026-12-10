@@ -1,0 +1,14 @@
+# Optional FL Studio audio evidence companion
+
+Status: owner-approved planning direction, 2026-12-09 Central; local installation and DAW capabilities unverified. Supplements [canonical PROJECT_PLAN](../PROJECT_PLAN.md), [audio evidence pipeline](integrations/AUDIO_EVIDENCE_PIPELINE.md), [instrument audition #787](https://github.com/jweter/rocksmith-cdlc-generator/issues/787) and [delivery #796](https://github.com/jweter/rocksmith-cdlc-generator/issues/796). Shared capability: https://github.com/jweter/project-orchestrator/blob/main/docs/FL_STUDIO_AUDIO_ROADMAP.md (proposed companion, pending PR review).
+
+## Outcome
+Improve local evidence and original-song workflows with an optional DAW, without making FL Studio a runtime dependency, modifying the live Rocksmith installation/audio profile or replacing the generator's validated chart/packaging pipeline.
+
+## Milestones
+1. **RS-A0** after shared AUDIO-0/1: verify edition/version, licensed stem separation availability and export settings. Start with a short original synthetic multitrack bass/lead/rhythm/drums fixture, known onsets and exact duration. No model downloads or paid plugins without approval.
+2. **RS-A1** compare optional DAW-separated stems to known clean stems and existing local separator; measure source-clock offset, length, leakage, onset/pitch precision/recall, octave errors and qualified-event evidence under unchanged thresholds. Normalize using existing 44.1 kHz PCM contract; retain full-mix beat clock and immutable source hashes, compensate measured latency, no per-song guessed shifts. Generic guitar stem is not proof of independent lead/rhythm isolation. Preserve ambiguity and existing score authority.
+3. **RS-A2** optional offline sidecar import for owner-authorized stems/tempo/MIDI and same-clock A/B audition in #787. Key cache/provenance by original hash, provider/version, parameters, sample rate and verified tuning. Keep Bass/Lead/Rhythm equal first-class targets. Failure/missing DAW degrades to original mix and existing tools, never PASS from unqualified signals. Negative controls include silence, overlaps, detuned instruments and two-bar mismatch.
+4. **RS-A3** create original backing tracks and guitar compositions, then export authorized source audio and MIDI/score for normal review, validation and packaging. Require independent native musical and Rocksmith compatibility acceptance; no direct live-game writes.
+
+Keep commercial recordings, stems, private paths and licensed source audio local; public CI uses original/synthetic redistributable fixtures only. Never auto-publish copyrighted charts/audio, weaken evidence thresholds, change user audio-driver settings or duplicate the existing stem provider/queue. Record measured RAM/runtime; respect native resource and offline boundaries. First eligible task: compare one synthetic fixture, not a new production gate. Existing #796 sequencing and Product Reality checks remain authoritative.
