@@ -87,6 +87,7 @@ class AdaptiveDraft(BaseModel):
     guitar: tuple[GuitarEvent, ...] = ()
     bass: tuple[BassEvent, ...] = ()
     bass_tuning_midi: tuple[int,int,int,int] | None = None
+    beat_grid_sha256: str | None = None
     # Candidate generation cannot confer source, timing or package authority.
     review_required: Literal[True] = True
 
