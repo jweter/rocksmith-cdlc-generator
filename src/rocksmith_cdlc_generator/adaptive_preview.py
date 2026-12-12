@@ -21,7 +21,7 @@ from .score_source import ArrangementRole
 
 GRID_MODES=("Cowboy beat strum","Bass beat roots","Fingerstyle","Walking bass")
 MODES=("Cowboy chords","CAGED rhythm","Bass roots","Bass chord tones",
-       "Exact lead melody","Exact bass line","Chord-tone exercise",*GRID_MODES)
+       "Exact lead melody","Exact bass line","Chord-tone exercise","Cowboy chords + riffs",*GRID_MODES)
 
 
 class CandidatePreview(BaseModel):
@@ -32,6 +32,8 @@ class CandidatePreview(BaseModel):
     draft: AdaptiveDraft
     source_kind: Literal["reviewed_project","native_library"] = "reviewed_project"
     notices: tuple[str,...] = ()
+    recording_sha256: str | None = None
+    tempo_map_sha256: str | None = None
 
     @property
     def candidate_event_count(self):
@@ -43,7 +45,8 @@ def preview_arrangement(arrangement: ReviewedExportArrangement, *,mode: str,
                         authority: ReviewedScoreTimingAuthority | None=None) -> CandidatePreview:
     def result(draft):
         return CandidatePreview(mode=mode,source_role=arrangement.role.value,
-                                original_note_count=len(arrangement.notes),draft=draft)
+                                original_note_count=len(arrangement.notes),draft=draft,
+                                recording_sha256=arrangement.recording_sha256)
     if mode not in MODES:
         return result(AdaptiveDraft(timeline_id="",blocker="UNSUPPORTED_PREVIEW_MODE"))
     if mode in GRID_MODES:
@@ -53,6 +56,8 @@ def preview_arrangement(arrangement: ReviewedExportArrangement, *,mode: str,
             grid_id=verify_projection_clock(arrangement,authority)
         except ValueError:
             return result(AdaptiveDraft(timeline_id="",blocker="REVIEWED_GRID_MISMATCH"))
+    if mode=="Cowboy chords + riffs":
+        return result(AdaptiveDraft(timeline_id="",blocker="SELECT_NATIVE_GUITAR_CHART"))
     if mode=="Exact bass line":
         return result(AdaptiveDraft(timeline_id="",blocker="SELECT_NATIVE_BASS_CHART"))
     if mode=="Exact lead melody":
@@ -75,7 +80,7 @@ def generate_harmony_preview(spans: tuple[HarmonySpan,...], *,mode: str,timeline
                              grid: BeatGrid | None=None,capo: int | None=None,
                              low_fret: int=0,max_fret: int=7) -> AdaptiveDraft:
     """Shared musical dispatcher for reviewed scores and native library charts."""
-    if mode not in MODES or mode in ("Exact lead melody","Exact bass line"):
+    if mode not in MODES or mode in ("Exact lead melody","Exact bass line","Cowboy chords + riffs"):
         return AdaptiveDraft(timeline_id=timeline_id,blocker="UNSUPPORTED_HARMONY_MODE")
     kwargs=dict(timeline_id=timeline_id)
     if mode in GRID_MODES:
@@ -114,8 +119,17 @@ def preview_project(project: Path,*,source_role: ArrangementRole,mode: str,
     except (ValueError,OSError):
         return CandidatePreview(mode=mode,source_role=source_role.value,original_note_count=0,
                                 draft=AdaptiveDraft(timeline_id="",blocker="REVIEWED_GRID_UNAVAILABLE" if mode in GRID_MODES else "REVIEWED_SOURCE_UNAVAILABLE"))
-    return preview_arrangement(source,mode=mode,capo=capo,low_fret=low_fret,max_fret=max_fret,
+    result=preview_arrangement(source,mode=mode,capo=capo,low_fret=low_fret,max_fret=max_fret,
                                authority=authority)
+    # Bind the existing project beat-map revision for later audition/export.
+    # No additional approval or alignment is requested.
+    from .hashing import sha256_file
+    from .timing_review import authoritative_tempo_map_path
+    try:
+        digest=sha256_file(authoritative_tempo_map_path(project))
+    except (ValueError,OSError):
+        digest=None
+    return result.model_copy(update={"tempo_map_sha256":digest})
 
 
 def preview_rows(preview: CandidatePreview,*,limit: int=200) -> tuple[tuple[str,...],...]:
@@ -130,4 +144,4 @@ def preview_rows(preview: CandidatePreview,*,limit: int=200) -> tuple[tuple[str,
         rows.append((f"{e.start_seconds:.3f}",f"{e.end_seconds:.3f}",f"MIDI {e.midi}",
                      f"String {e.string+1}, fret {e.fret}",
                      f"Capo {preview.draft.guitar_capo}" if preview.draft.guitar_notes else ""))
-    return tuple(rows[:limit])
+    return tuple(sorted(rows,key=lambda row:float(row[0]))[:limit])

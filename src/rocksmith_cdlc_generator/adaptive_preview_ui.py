@@ -18,6 +18,7 @@ class AdaptivePreviewWindow(tk.Toplevel):
         self.last_preview=None
         self.audition_stop=Event()
         self.audition_results=Queue()
+        self.export_results=Queue()
         self.library_source: tuple[Path,Path] | None=None
         self.input_label=tk.StringVar(value="Input: current reviewed project")
         self.title("Adaptive arrangement preview")
@@ -51,6 +52,16 @@ class AdaptivePreviewWindow(tk.Toplevel):
         self.audition_button.grid(row=7,column=0,sticky="w",padx=4,pady=4)
         self.stop_button=ttk.Button(controls,text="Stop audition",command=self.audition_stop.set,state="disabled")
         self.stop_button.grid(row=7,column=1,sticky="w",padx=4,pady=4)
+        self.backing=tk.BooleanVar(value=False)
+        self.backing_check=ttk.Checkbutton(controls,text="Include original project audio",
+                                            variable=self.backing,state="disabled")
+        self.backing_check.grid(row=9,column=0,sticky="w",padx=4)
+        self.export_button=ttk.Button(controls,text="Save candidate XML",command=self._save_xml,
+                                      state="disabled")
+        self.export_button.grid(row=9,column=1,sticky="w",padx=4)
+        self.prepare_button=ttk.Button(controls,text="Prepare DLC Builder files",
+                                      command=self._prepare_dlc,state="disabled")
+        self.prepare_button.grid(row=10,column=1,sticky="w",padx=4)
         self.audition_status=tk.StringVar(value="")
         ttk.Label(controls,textvariable=self.audition_status,wraplength=650).grid(
             row=8,column=0,columnspan=2,sticky="w")
@@ -90,6 +101,10 @@ class AdaptivePreviewWindow(tk.Toplevel):
 
     def _generate(self):
         self.last_preview=None
+        self.export_button.configure(state="disabled")
+        self.prepare_button.configure(state="disabled")
+        self.backing_check.configure(state="disabled")
+        self.backing.set(False)
         self.audition_button.configure(state="disabled")
         self.generate_button.configure(state="disabled")
         self.status.set("Generating review-required candidate...")
@@ -131,25 +146,41 @@ class AdaptivePreviewWindow(tk.Toplevel):
             return
         self.status.set(f"{result.mode}: {result.original_note_count} original notes; "
                         f"{result.candidate_event_count} candidate events. "
-                        "Showing up to 200 events. Candidate only; no export. "+ " ".join(result.notices))
+                        "Showing up to 200 events. Candidate only; no PSARC. "+ " ".join(result.notices))
         self.last_preview=result
+        if result.source_kind=="reviewed_project":
+            self.backing_check.configure(state="normal")
+            self.export_button.configure(state="normal")
+            self.prepare_button.configure(state="normal")
         self.audition_button.configure(state="normal")
         for row in preview_rows(result):
             self.tree.insert("","end",values=row)
     def _audition(self):
         if self.last_preview is None:
             return
-        draft=self.last_preview.draft
+        preview=self.last_preview
+        draft=preview.draft
+        backing=self.backing.get() and preview.source_kind=="reviewed_project"
         self.audition_stop.clear()
         self.audition_button.configure(state="disabled")
         self.generate_button.configure(state="disabled")
+        self.export_button.configure(state="disabled")
+        self.prepare_button.configure(state="disabled")
         self.stop_button.configure(state="normal")
         self.audition_status.set("Preparing synthetic pitch preview (last generated arrangement).")
         stop=self.audition_stop
         def worker():
             try:
-                from .adaptive_audition import render_candidate,play_candidate
-                clip=render_candidate(draft)
+                from .adaptive_audition import render_candidate,play_candidate,mix_project_backing
+                if backing:
+                    import wave
+                    from .waveform_cache import normalized_audio_path
+                    with wave.open(str(normalized_audio_path(self.project)),"rb") as wav:
+                        rate=wav.getframerate()
+                    clip=render_candidate(draft,sample_rate=rate)
+                    clip=mix_project_backing(clip,self.project,recording_sha256=preview.recording_sha256)
+                else:
+                    clip=render_candidate(draft)
                 if not stop.is_set():
                     play_candidate(clip,stop)
                 self.audition_results.put(None)
@@ -168,6 +199,47 @@ class AdaptivePreviewWindow(tk.Toplevel):
         self.generate_button.configure(state="normal")
         self.audition_button.configure(state="normal" if self.last_preview else "disabled")
         self.stop_button.configure(state="disabled")
+        if self.last_preview and self.last_preview.source_kind=="reviewed_project":
+            self.export_button.configure(state="normal")
+            self.prepare_button.configure(state="normal")
+
+    def _save_xml(self):
+        self._stage_output(prepare_dlc=False)
+
+    def _prepare_dlc(self):
+        self._stage_output(prepare_dlc=True)
+
+    def _stage_output(self, *,prepare_dlc):
+        preview=self.last_preview
+        if preview is None or preview.source_kind!="reviewed_project":
+            return
+        folder=filedialog.askdirectory(parent=self,title="Choose separate candidate output folder")
+        if not folder:
+            return
+        for button in (self.export_button,self.prepare_button,self.generate_button,self.audition_button):
+            button.configure(state="disabled")
+        self.audition_status.set("Preparing separate adaptive files...")
+        def worker():
+            try:
+                from .adaptive_export import stage_reviewed_project_candidate,prepare_adaptive_dlcbuilder
+                export=prepare_adaptive_dlcbuilder if prepare_dlc else stage_reviewed_project_candidate
+                path=export(preview,self.project,output_root=Path(folder))
+                self.export_results.put((path,None))
+            except Exception as exc:
+                self.export_results.put((None,str(exc)))
+        Thread(target=worker,daemon=True).start()
+        self.after(100,self._poll_export)
+
+    def _poll_export(self):
+        try:
+            path,error=self.export_results.get_nowait()
+        except Empty:
+            self.after(100,self._poll_export)
+            return
+        for button in (self.export_button,self.prepare_button,self.generate_button,self.audition_button):
+            button.configure(state="normal")
+        self.audition_status.set(f"Candidate files not saved: {error}" if error else
+                                 f"Candidate files saved: {path}. Not a playable package.")
 
     def _close(self):
         self.audition_stop.set()

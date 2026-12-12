@@ -38,6 +38,8 @@ def library_preview(chart: LibraryChart, *, mode: str, capo: int | None=None,
         return result(draft)
     if mode not in MODES or chart.role=="bass":
         return blocked("SELECT_GUITAR_CHORD_SOURCE_AND_HARMONY_MODE")
+    if mode=="Cowboy chords + riffs":
+        return _mixed_guitar_preview(chart,capo=capo,low_fret=low_fret,max_fret=max_fret)
     if not chart.chords:
         return blocked("NO_EXPLICIT_LIBRARY_CHORDS")
     grid=NativeBeatGrid(package_sha256=chart.package_sha256,chart_sha256=chart.chart_sha256,
@@ -104,6 +106,68 @@ def library_preview(chart: LibraryChart, *, mode: str, capo: int | None=None,
         return blocked("NO_SUPPORTED_LIBRARY_HARMONY")
     return result(generate_harmony_preview(tuple(spans),mode=mode,timeline_id=identity,
                                            grid=grid,capo=capo,low_fret=low_fret,max_fret=max_fret))
+
+
+def _mixed_guitar_preview(chart, *,capo,low_fret,max_fret):
+    """Keep playable monophonic riffs between simplified chords, with one capo."""
+    base=library_preview(chart,mode="Cowboy chords",capo=capo,low_fret=low_fret,max_fret=max_fret)
+    def blocked(reason):
+        return base.model_copy(update={"mode":"Cowboy chords + riffs",
+            "draft":AdaptiveDraft(timeline_id=base.draft.timeline_id,blocker=reason)})
+    if base.draft.blocker:
+        return blocked(base.draft.blocker)
+    if len(base.draft.guitar)!=len(chart.chords):
+        return blocked("MIXED_UNSUPPORTED_CHORD")
+    if not _range_ok(low_fret,max_fret):
+        return blocked("INVALID_GUITAR_REGION")
+    output_capo=base.draft.guitar[0].voicing.capo
+    if any(e.voicing.capo!=output_capo for e in base.draft.guitar):
+        return blocked("MIXED_CAPO_MISMATCH")
+    from .adaptive_guitar import GUITAR
+    grid=NativeBeatGrid(package_sha256=chart.package_sha256,chart_sha256=chart.chart_sha256,
+                        beat_times=chart.beat_times)
+    points=_grid_points(grid,2)
+    attacks=sorted({n.time for n in chart.notes}|{c.time for c in chart.chords})
+    chord_times={c.time for c in chart.chords}
+    rows=[]
+    durations=[]
+    generated=0
+    for n in chart.notes:
+        if (n.techniques or n.time in chord_times or n.string>=len(chart.tuning_midi)
+                or chart.tuning_midi[n.string]+n.fret+chart.capo!=n.midi):
+            return blocked("MIXED_UNSUPPORTED_RIFF")
+        i=bisect_right(attacks,n.time)
+        boundary=attacks[i] if i<len(attacks) else float("inf")
+        if n.sustain is not None and n.sustain>0:
+            end=n.time+n.sustain
+            if end>boundary+1e-9:
+                return blocked("MIXED_OVERLAPPING_RIFF")
+        else:
+            i=bisect_right(points,n.time)
+            if i==len(points):
+                return blocked("NO_PRACTICE_DURATION_AVAILABLE")
+            end=min(boundary,points[i])
+            generated+=1
+        if end<=n.time or any(n.time<e.end_seconds and end>e.start_seconds for e in base.draft.guitar):
+            return blocked("MIXED_OVERLAPPING_RIFF")
+        durations.append((n.time,end))
+        rows.append(tuple((st,n.midi-p-output_capo) for st,p in enumerate(GUITAR)
+                          if low_fret<=n.midi-p-output_capo<=min(max_fret,24-output_capo)))
+    if len({n.time for n in chart.notes})!=len(chart.notes):
+        return blocked("MIXED_POLYPHONIC_RIFF")
+    chosen=_choose_positions(rows)
+    if rows and not chosen:
+        return blocked("MIXED_RIFF_OUTSIDE_CAPO_REGION")
+    notes=tuple(GuitarNoteEvent(start_seconds=a,end_seconds=b,midi=n.midi,string=st,fret=fr,
+                                source_id=f"{base.draft.timeline_id}:note:{i}")
+                for i,(n,(a,b),(st,fr)) in enumerate(zip(chart.notes,durations,chosen)))
+    notices=tuple(n for n in base.notices if "omitted" not in n and "not transcribed" not in n)
+    notices+=("Simplified chords and exact-pitch riffs; one shared output capo.",)
+    if generated:
+        notices+=(f"{generated} riff attacks use generated short practice durations.",)
+    return base.model_copy(update={"mode":"Cowboy chords + riffs","notices":notices,
+        "draft":base.draft.model_copy(update={"guitar_notes":notes,"guitar_capo":output_capo,
+                                             "learning_mode":"mixed_cowboy_riffs"})})
 
 
 def _native_single_notes(chart, identity, mode, low_fret, max_fret):
