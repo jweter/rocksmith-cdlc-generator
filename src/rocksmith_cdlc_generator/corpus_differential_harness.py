@@ -19,13 +19,13 @@ travels with the report rather than being inferred or discarded.
 from __future__ import annotations
 
 from dataclasses import asdict
+from hashlib import sha256
 import json
 from pathlib import Path
 from typing import Literal
 
 from .build_identity import current_build_identity
 from .corpus_differential import CorpusDifferential, DiffNote, Thresholds, TrustTier, compare_arrangements
-from .hashing import sha256_file
 
 Lane = Literal["independent_generation", "importer_fidelity"]
 LANES: tuple[Lane, ...] = ("independent_generation", "importer_fidelity")
@@ -43,9 +43,16 @@ def load_diff_notes(path: Path) -> list[DiffNote]:
     Raises ``CorpusDifferentialHarnessError`` with a clear, structural message on any malformed
     input. The message may name the file and field, but never echoes note values back out.
     """
+    notes, _digest = _load_snapshot(path)
+    return notes
+
+
+def _load_snapshot(path: Path) -> tuple[list[DiffNote], str]:
+    """Parse and hash the same immutable byte snapshot, not a later file version."""
     try:
-        raw_text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+        raw = path.read_bytes()
+        raw_text = raw.decode("utf-8")
+    except (OSError, UnicodeError) as exc:
         raise CorpusDifferentialHarnessError(f"cannot read note file {path}: {exc}") from exc
 
     try:
@@ -77,7 +84,7 @@ def load_diff_notes(path: Path) -> list[DiffNote]:
             )
         except (TypeError, ValueError) as exc:
             raise CorpusDifferentialHarnessError(f"note file {path}: entry {index} has an invalid field: {exc}") from exc
-    return notes
+    return notes, sha256(raw).hexdigest()
 
 
 def _repository_checkout_root() -> Path | None:
@@ -110,8 +117,8 @@ def build_report(
     differential: CorpusDifferential,
     *,
     lane: Lane,
-    reference_path: Path,
-    generated_path: Path,
+    reference_sha256: str,
+    generated_sha256: str,
 ) -> dict[str, object]:
     """Sanitized report: ``CorpusDifferential.sanitized()`` plus lane, input hashes, build identity."""
     if lane not in LANES:
@@ -119,8 +126,8 @@ def build_report(
     report = differential.sanitized()
     report["lane"] = lane
     report["input_sha256"] = {
-        "reference": sha256_file(reference_path),
-        "generated": sha256_file(generated_path),
+        "reference": reference_sha256,
+        "generated": generated_sha256,
     }
     report["build_identity"] = asdict(current_build_identity())
     return report
@@ -145,13 +152,20 @@ def run_corpus_differential_harness(
         raise CorpusDifferentialHarnessError(f"lane must be one of {LANES}, not {lane!r}")
     refuse_output_inside_repository_checkout(out_path)
 
-    reference_notes = load_diff_notes(reference_path)
-    generated_notes = load_diff_notes(generated_path)
+    resolved_out = out_path.expanduser().resolve()
+    for source in (reference_path, generated_path):
+        if resolved_out == source.resolve() or (
+            resolved_out.exists() and source.exists() and resolved_out.samefile(source)
+        ):
+            raise CorpusDifferentialHarnessError("report destination aliases an input note file")
+
+    reference_notes, reference_sha256 = _load_snapshot(reference_path)
+    generated_notes, generated_sha256 = _load_snapshot(generated_path)
 
     differential = compare_arrangements(reference_notes, generated_notes, trust_tier=trust_tier, thresholds=thresholds)
-    report = build_report(differential, lane=lane, reference_path=reference_path, generated_path=generated_path)
-
-    resolved_out = out_path.expanduser().resolve()
+    report = build_report(
+        differential, lane=lane, reference_sha256=reference_sha256, generated_sha256=generated_sha256,
+    )
     resolved_out.parent.mkdir(parents=True, exist_ok=True)
     resolved_out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return differential, report, resolved_out
