@@ -8,7 +8,7 @@ from pydantic import BaseModel,ConfigDict
 
 from .adaptive_arrangement import AdaptiveDraft,HarmonySpan
 from .adaptive_acoustic import fingerstyle_draft,walking_bass_draft
-from .adaptive_groove import beat_aware_draft
+from .adaptive_groove import BeatGrid,beat_aware_draft
 from .adaptive_reviewed_grid import load_reviewed_grid_snapshot,verify_projection_clock
 from .reviewed_score_timing_authority import ReviewedScoreTimingAuthority
 from .adaptive_bass import optimized_bass_draft
@@ -30,6 +30,8 @@ class CandidatePreview(BaseModel):
     source_role: str
     original_note_count: int
     draft: AdaptiveDraft
+    source_kind: Literal["reviewed_project","native_library"] = "reviewed_project"
+    notices: tuple[str,...] = ()
 
     @property
     def candidate_event_count(self):
@@ -61,9 +63,23 @@ def preview_arrangement(arrangement: ReviewedExportArrangement, *,mode: str,
     spans=tuple(HarmonySpan(start_seconds=f.start_seconds,end_seconds=f.end_seconds,
                             root_pc=f.root_pc,quality=f.quality,bass_pc=f.lowest_pc,
                             source_id=f.source_id) for f in analysis.findings)
-    kwargs=dict(timeline_id=analysis.timeline_id)
+    return result(generate_harmony_preview(
+        spans,mode=mode,timeline_id=grid_id if mode in GRID_MODES else analysis.timeline_id,
+        grid=authority.timing_map if mode in GRID_MODES else None,
+        capo=capo,low_fret=low_fret,max_fret=max_fret))
+
+
+def generate_harmony_preview(spans: tuple[HarmonySpan,...], *,mode: str,timeline_id: str,
+                             grid: BeatGrid | None=None,capo: int | None=None,
+                             low_fret: int=0,max_fret: int=7) -> AdaptiveDraft:
+    """Shared musical dispatcher for reviewed scores and native library charts."""
+    if mode not in MODES or mode=="Exact lead melody":
+        return AdaptiveDraft(timeline_id=timeline_id,blocker="UNSUPPORTED_HARMONY_MODE")
+    kwargs=dict(timeline_id=timeline_id)
     if mode in GRID_MODES:
-        kwargs=dict(timeline_id=grid_id,grid=authority.timing_map,grid_timeline_id=grid_id)
+        if grid is None:
+            return AdaptiveDraft(timeline_id=timeline_id,blocker="BEAT_GRID_REQUIRED")
+        kwargs=dict(timeline_id=timeline_id,grid=grid,grid_timeline_id=timeline_id)
         if mode=="Cowboy beat strum":
             draft=beat_aware_draft(spans,instrument="guitar",capo=capo,**kwargs)
         elif mode=="Fingerstyle":
@@ -82,7 +98,7 @@ def preview_arrangement(arrangement: ReviewedExportArrangement, *,mode: str,
                                    low_fret=low_fret,max_fret=max_fret,**kwargs)
     else:
         draft=chord_tone_exercise(spans,low_fret=low_fret,max_fret=max_fret,**kwargs)
-    return result(draft)
+    return draft
 
 
 def preview_project(project: Path,*,source_role: ArrangementRole,mode: str,

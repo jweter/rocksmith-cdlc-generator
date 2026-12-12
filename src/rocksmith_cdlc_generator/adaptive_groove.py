@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 from math import isclose, isfinite
 from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field
 
 from .adaptive_arrangement import AdaptiveDraft, HarmonySpan
 from .adaptive_bass import optimized_bass_draft, Pattern
@@ -13,14 +14,23 @@ from .accepted_score_timing import AcceptedScoreTimingMap
 from .fretboard import BassTuning, E_STANDARD
 
 
-BeatGrid = TempoMap | AcceptedScoreTimingMap
+class NativeBeatGrid(BaseModel):
+    """Existing chart recording-clock beats, without fabricated meter."""
+    model_config = ConfigDict(frozen=True, allow_inf_nan=False)
+    package_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    chart_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    beat_times: tuple[float, ...]
+
+
+BeatGrid = TempoMap | AcceptedScoreTimingMap | NativeBeatGrid
 
 
 def _grid_points(grid: BeatGrid, subdivision: int) -> tuple[float,...]:
     if type(subdivision) is not int or subdivision not in (1,2,4):
         raise ValueError("unsupported subdivision")
     times=(tuple(p.reviewed_time_seconds for p in grid.points)
-           if isinstance(grid,AcceptedScoreTimingMap) else tuple(b.time for b in grid.beats))
+           if isinstance(grid,AcceptedScoreTimingMap) else grid.beat_times
+           if isinstance(grid,NativeBeatGrid) else tuple(b.time for b in grid.beats))
     if (len(times)<2 or any(not isfinite(t) or t<0 for t in times)
             or any(b<=a for a,b in zip(times,times[1:]))):
         raise ValueError("invalid reviewed beat grid")

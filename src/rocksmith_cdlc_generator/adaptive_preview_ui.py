@@ -5,7 +5,7 @@ from pathlib import Path
 from queue import Empty,Queue
 from threading import Thread
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, filedialog
 
 from .adaptive_preview import MODES,preview_project,preview_rows
 from .score_source import ArrangementRole
@@ -15,6 +15,8 @@ class AdaptivePreviewWindow(tk.Toplevel):
     def __init__(self,parent: tk.Misc,project: Path):
         super().__init__(parent)
         self.project=project
+        self.library_source: tuple[Path,Path] | None=None
+        self.input_label=tk.StringVar(value="Input: current reviewed project")
         self.title("Adaptive arrangement preview")
         self.geometry("780x540")
         self.minsize(600,420)
@@ -35,7 +37,13 @@ class AdaptivePreviewWindow(tk.Toplevel):
                 row=i,column=1,sticky="ew",padx=4,pady=3)
         controls.columnconfigure(1,weight=1)
         self.generate_button=ttk.Button(controls,text="Generate candidate preview",command=self._generate)
-        self.generate_button.grid(row=4,column=1,sticky="e",pady=6)
+        ttk.Label(controls,textvariable=self.input_label,wraplength=650).grid(
+            row=4,column=0,columnspan=2,sticky="w",padx=4,pady=4)
+        ttk.Button(controls,text="Choose local Rocksmith package",command=self._choose_library).grid(
+            row=5,column=0,sticky="w",padx=4)
+        ttk.Button(controls,text="Use current project",command=self._use_project).grid(
+            row=5,column=1,sticky="w",padx=4)
+        self.generate_button.grid(row=6,column=1,sticky="e",pady=6)
         ttk.Label(self,textvariable=self.status,wraplength=700).pack(fill="x",padx=12,pady=4)
         frame=ttk.Frame(self,padding=12)
         frame.pack(fill="both",expand=True)
@@ -49,6 +57,26 @@ class AdaptivePreviewWindow(tk.Toplevel):
         self.tree.pack(fill="both",expand=True)
         self.results=Queue()
 
+    def _choose_library(self):
+        root=filedialog.askdirectory(parent=self,title="Select Rocksmith installation folder")
+        if not root:
+            return
+        source=filedialog.askopenfilename(parent=self,title="Select local Rocksmith package",
+                                          initialdir=root,filetypes=[("Rocksmith packages","*.psarc")])
+        if not source:
+            return
+        live=Path(root).resolve()
+        package=Path(source).resolve()
+        if not package.is_relative_to(live):
+            self.status.set("Choose a package inside the selected Rocksmith installation.")
+            return
+        self.library_source=(package,live)
+        self.input_label.set(f"Input: private library preview ({package.name})")
+
+    def _use_project(self):
+        self.library_source=None
+        self.input_label.set("Input: current reviewed project")
+
     def _generate(self):
         self.generate_button.configure(state="disabled")
         self.status.set("Generating review-required candidate...")
@@ -57,11 +85,19 @@ class AdaptivePreviewWindow(tk.Toplevel):
         role=ArrangementRole(self.source.get())
         capo=None if self.capo.get()=="Auto" else int(self.capo.get())
         low,high=map(int,self.region.get().split("-"))
+        library=self.library_source
         # Never access Tk from the worker thread; send only a result to the queue.
         def worker():
             try:
-                self.results.put(preview_project(self.project,source_role=role,mode=mode,
-                                                 capo=capo,low_fret=low,max_fret=high))
+                if library:
+                    from .adaptive_native_preview import preview_local_library
+                    result=preview_local_library(library[0],rocksmith_root=library[1],
+                                                 source_role=role.value,mode=mode,
+                                                 capo=capo,low_fret=low,max_fret=high)
+                else:
+                    result=preview_project(self.project,source_role=role,mode=mode,
+                                           capo=capo,low_fret=low,max_fret=high)
+                self.results.put(result)
             except Exception as exc:
                 self.results.put(type(exc).__name__)
         Thread(target=worker,daemon=True).start()
@@ -78,10 +114,10 @@ class AdaptivePreviewWindow(tk.Toplevel):
             self.status.set(f"Preview failed: {result}. Original song unchanged.")
             return
         if result.draft.blocker:
-            self.status.set(f"Blocked: {result.draft.blocker}. No candidate generated.")
+            self.status.set(f"Blocked: {result.draft.blocker}. No candidate generated. "+ " ".join(result.notices))
             return
         self.status.set(f"{result.mode}: {result.original_note_count} original notes; "
                         f"{result.candidate_event_count} candidate events. "
-                        "Showing up to 200 events. Review required; no export.")
+                        "Showing up to 200 events. Candidate only; no export. "+ " ".join(result.notices))
         for row in preview_rows(result):
             self.tree.insert("","end",values=row)

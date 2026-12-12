@@ -1,0 +1,39 @@
+﻿import pytest
+from rocksmith_cdlc_generator import adaptive_native_preview as m
+from rocksmith_cdlc_generator.adaptive_guitar import voicing_pitches
+from tests.test_adaptive_library_charts import parse,xml
+
+@pytest.mark.parametrize("mode",["Cowboy chords","CAGED rhythm","Bass roots","Bass chord tones","Cowboy beat strum","Bass beat roots","Fingerstyle","Walking bass"])
+def test_library_preview_preserves_native_attack(tmp_path,mode):
+    chart=parse(tmp_path,xml())
+    before=chart.model_dump_json()
+    p=m.library_preview(chart,mode=mode)
+    d=p.draft
+    assert d.blocker is None and d.review_required and p.source_kind=="native_library"
+    events=d.guitar or d.bass or d.guitar_notes
+    assert events[0].start_seconds==1.0 and events[-1].end_seconds==1.5
+    assert any("1 original single-note attacks omitted" in n for n in p.notices)
+    assert chart.model_dump_json()==before
+
+def test_capo_sounding_pitch_preserved(tmp_path):
+    chart=parse(tmp_path,xml(2))
+    p=m.library_preview(chart,mode="Cowboy chords")
+    assert not p.draft.blocker
+    assert {n%12 for n in voicing_pitches(p.draft.guitar[0].voicing)}=={2,6,9}
+
+def test_zero_sustain(tmp_path):
+    chart=parse(tmp_path,xml())
+    chord=chart.chords[0].model_copy(update=dict(sustain=0.0))
+    chart=chart.model_copy(update=dict(chords=(chord,)))
+    p=m.library_preview(chart,mode="Cowboy chords")
+    assert not p.draft.blocker
+    assert p.draft.guitar[0].end_seconds==1.25
+    assert any("generated short practice" in n for n in p.notices)
+
+def test_no_harmony(tmp_path):
+    chart=parse(tmp_path,xml())
+    chord=chart.chords[0].model_copy(update=dict(members=chart.chords[0].members[:2]))
+    chart=chart.model_copy(update=dict(chords=(chord,)))
+    p=m.library_preview(chart,mode="Bass roots")
+    assert p.draft.blocker=="NO_SUPPORTED_LIBRARY_HARMONY"
+    assert not p.draft.bass
