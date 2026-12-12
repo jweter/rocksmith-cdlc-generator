@@ -455,3 +455,8 @@ Not done here: extracting notes from a real PSARC (needs the compiled bridge), r
 - Exit code: `0` PASS, `3` REVIEW_REQUIRED, `2` FAIL, `1` malformed input or a refused output path.
 
 Not done here: the private corpus itself, scheduling the lane on the Windows worker, and binding a run to that worker's identity. Those stay private/local and are tracked in #693.
+
+
+### Evidence snapshot integrity
+
+The offline differential harness hashes the exact bytes parsed for each side, so a later refresh cannot silently relabel an earlier comparison. Report destinations that alias either input note file (including existing hardlinks) are rejected before reading. This protects local evidence integrity; it does not qualify the real-song corpus or establish in-game playability.
