@@ -5,14 +5,10 @@ from functools import lru_cache
 from itertools import product
 from typing import Iterable
 
-from .adaptive_arrangement import AdaptiveDraft, GuitarEvent, GuitarVoicing, HarmonySpan
+from .adaptive_arrangement import AdaptiveDraft, GuitarVoicing, HarmonySpan, _INTERVALS, _GUITAR, span_blocker
 
-GUITAR = (40, 45, 50, 55, 59, 64)
-# Explicit chords only; do not infer extensions from incomplete evidence.
-INTERVALS = {
-    "major": {0,4,7}, "minor": {0,3,7}, "power": {0,7},
-    "dominant7": {0,4,7,10}, "major7": {0,4,7,11}, "minor7": {0,3,7,10},
-}
+GUITAR = _GUITAR
+INTERVALS = _INTERVALS
 _LIMIT = 24
 
 
@@ -80,36 +76,13 @@ def _choose(options: Iterable[tuple[GuitarVoicing,...]]) -> tuple[int,tuple[Guit
 
 
 def valid_spans(spans: tuple[HarmonySpan,...], timeline_id: str) -> bool:
-    return (isinstance(timeline_id,str) and bool(timeline_id.strip())
-            and isinstance(spans,tuple) and bool(spans)
-            and all(isinstance(s,HarmonySpan) and s.start_seconds<s.end_seconds
-                    and s.source_id.strip() for s in spans)
-            and all(a.end_seconds<=b.start_seconds for a,b in zip(spans,spans[1:])))
+    return span_blocker(spans,timeline_id) is None
 
 
 def optimized_guitar_draft(
     spans: tuple[HarmonySpan,...], *, timeline_id: str, capo: int | None = None,
 ) -> AdaptiveDraft:
-    """Search one capo and a bounded set of easy voicings per chord.
-
-    Cost is an ergonomic heuristic, not a guarantee of a human fingering.
-    No transposition or approximation of chord tones is allowed.
-    """
-    if not valid_spans(spans,timeline_id):
-        return AdaptiveDraft(timeline_id=timeline_id,blocker="INVALID_HARMONY_CLOCK")
-    if capo is not None and (type(capo) is not int or not 0<=capo<=7):
-        return AdaptiveDraft(timeline_id=timeline_id,blocker="INVALID_CAPO")
-    best = None
-    for c in range(8) if capo is None else (capo,):
-        choice = _choose(easy_voicings(s,c) for s in spans)
-        if choice is not None:
-            cost,path = choice
-            key = (cost+2*c,c,tuple(v.frets for v in path))
-            if best is None or key < best[0]:
-                best = (key,path)
-    if best is None:
-        return AdaptiveDraft(timeline_id=timeline_id,blocker="NO_EASY_CHORD_PROGRESSION")
-    return AdaptiveDraft(timeline_id=timeline_id,guitar=tuple(
-        GuitarEvent(start_seconds=s.start_seconds,end_seconds=s.end_seconds,
-                    source_id=s.source_id,voicing=v) for s,v in zip(spans,best[1])
-    ))
+    """Use the shared vocabulary solver with generated partial candidates."""
+    from .adaptive_guitar_vocabulary import build_vocabulary_draft
+    return build_vocabulary_draft(spans,timeline_id=timeline_id,capo=capo,
+                                  generated_partials=True)

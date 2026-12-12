@@ -6,7 +6,7 @@ from tests.test_adaptive_guitar import span
 
 @pytest.mark.parametrize("tuning",[E_STANDARD,DROP_D,EB_STANDARD,D_STANDARD])
 def test_chord_tone_inversion_and_tuning(tuning):
-    s=span(0,"major7",bass=4)
+    s=span(0,"maj7",bass=4)
     d=optimized_bass_draft((s,),timeline_id="t",tuning=tuning,max_fret=12)
     assert d.blocker is None and d.bass_tuning_midi==tuning.open_midi
     assert [e.midi%12 for e in d.bass]==[4,7,11,0]

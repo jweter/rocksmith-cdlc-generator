@@ -11,12 +11,15 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .fretboard import E_STANDARD, FretPosition, candidate_positions
 
-Quality = Literal["major", "minor", "power", "dominant7", "major7", "minor7"]
+Quality = Literal["major", "minor", "power", "dom7", "maj7", "min7", "sus2", "sus4"]
 BassMode = Literal["roots", "root_fifth_octave"]
 
 _GUITAR = (40, 45, 50, 55, 59, 64)
-_INTERVALS = {"major": {0, 4, 7}, "minor": {0, 3, 7}, "power": {0, 7},
-              "dominant7": {0,4,7,10}, "major7": {0,4,7,11}, "minor7": {0,3,7,10}}
+_INTERVALS = {
+    "major": {0, 4, 7}, "minor": {0, 3, 7}, "power": {0, 7},
+    "dom7": {0, 4, 7, 10}, "maj7": {0, 4, 7, 11}, "min7": {0, 3, 7, 10},
+    "sus2": {0, 2, 7}, "sus4": {0, 5, 7},
+}
 # Shape root, quality, frets (negative = muted). Original standard chord forms.
 _OPEN = (
     (0, "major", (-1, 3, 2, 0, 1, 0)),
@@ -161,6 +164,22 @@ def _bass_positions(span: HarmonySpan, mode: BassMode) -> tuple[FretPosition, ..
     return ()
 
 
+def span_blocker(spans: object, timeline_id: object) -> str | None:
+    """Shared fail-closed validation of an explicit aligned harmony timeline."""
+    if not isinstance(timeline_id, str) or not timeline_id.strip():
+        return "MISSING_TIMELINE_ID"
+    if not isinstance(spans, tuple) or not spans or any(
+        not isinstance(s, HarmonySpan) for s in spans
+    ):
+        return "INVALID_HARMONY_SPANS"
+    if any(
+        s.end_seconds <= s.start_seconds or not s.source_id.strip()
+        for s in spans
+    ) or any(b.start_seconds < a.end_seconds for a, b in zip(spans, spans[1:])):
+        return "INVALID_HARMONY_CLOCK"
+    return None
+
+
 def build_adaptive_draft(
     spans: tuple[HarmonySpan, ...],
     *,
@@ -179,17 +198,9 @@ def build_adaptive_draft(
         return AdaptiveDraft(timeline_id=timeline_id if isinstance(timeline_id, str) else "",
                              blocker=reason)
 
-    if not isinstance(timeline_id, str) or not timeline_id.strip():
-        return blocked("MISSING_TIMELINE_ID")
-    if not isinstance(spans, tuple) or not spans or any(
-        not isinstance(s, HarmonySpan) for s in spans
-    ):
-        return blocked("INVALID_HARMONY_SPANS")
-    if any(
-        s.end_seconds <= s.start_seconds or not s.source_id.strip()
-        for s in spans
-    ) or any(b.start_seconds < a.end_seconds for a, b in zip(spans, spans[1:])):
-        return blocked("INVALID_HARMONY_CLOCK")
+    reason = span_blocker(spans, timeline_id)
+    if reason:
+        return blocked(reason)
     if instrument not in ("guitar", "bass") or bass_mode not in ("roots", "root_fifth_octave"):
         return blocked("UNSUPPORTED_MODE")
     if capo is not None and (type(capo) is not int or not 0 <= capo <= 7):

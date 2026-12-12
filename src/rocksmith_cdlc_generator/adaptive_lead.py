@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import hashlib
-from math import isfinite
+from math import isclose, isfinite
 
 from .adaptive_arrangement import AdaptiveDraft, GuitarNoteEvent, HarmonySpan
 from .adaptive_guitar import GUITAR, INTERVALS, valid_spans
@@ -60,6 +60,8 @@ def remap_lead_melody(arrangement: ReviewedExportArrangement, *,
            for n in notes):
         return blocked("UNQUALIFIED_LEAD_NOTE")
     if any(b.reviewed_start_seconds<a.reviewed_start_seconds+a.reviewed_duration_seconds
+           and not isclose(b.reviewed_start_seconds,a.reviewed_start_seconds+a.reviewed_duration_seconds,
+                           rel_tol=0.0,abs_tol=1e-9)
            for a,b in zip(notes,notes[1:])):
         return blocked("POLYPHONIC_LEAD_UNSUPPORTED")
     chosen=_choose_positions(positions(n.midi,low_fret,max_fret) for n in notes)

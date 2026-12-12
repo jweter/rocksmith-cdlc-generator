@@ -13,7 +13,7 @@ def span(root=0,quality="major",start=1.0,end=2.0,bass=None):
 
 @pytest.mark.parametrize("quality",list(INTERVALS))
 def test_exact_voicings(quality):
-    root = 9 if quality in ("dominant7","minor7") else 0
+    root = 9 if quality in ("dom7","min7","sus2","sus4") else 0
     s = span(root,quality)
     options = easy_voicings(s,0)
     assert options
@@ -31,7 +31,7 @@ def test_f_major_partial_without_capo():
 
 
 def test_whole_progression_deterministic_and_preserves_rests():
-    spans=(span(0,bass=4),span(5,"dominant7",start=4,end=5),span(7,start=5,end=6))
+    spans=(span(0,bass=4),span(5,"dom7",start=4,end=5),span(7,start=5,end=6))
     a=optimized_guitar_draft(spans,timeline_id="t")
     b=optimized_guitar_draft(spans,timeline_id="t")
     assert a==b and a.blocker is None and a.review_required
