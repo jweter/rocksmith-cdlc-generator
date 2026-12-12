@@ -194,3 +194,12 @@ def test_beat_map_change_during_build_rejects_receipt(tmp_path,monkeypatch):
     with pytest.raises(ValueError,match="beat map changed"):
         build(tmp_path,fixture)
     assert not list((tmp_path/"private").rglob("adaptive_package_receipt.json"))
+
+
+def test_grid_diagnostic_does_not_relax_qualification(tmp_path,monkeypatch):
+    fixture=ready(tmp_path,monkeypatch)
+    mock_package(monkeypatch,change=lambda c:c.model_copy(update={
+        "beat_times":(*c.beat_times[:-1],c.beat_times[-1]+0.02)}))
+    with pytest.raises(ValueError,match="first difference index"):
+        build(tmp_path,fixture)
+    assert not list((tmp_path/"private").rglob("adaptive_package_receipt.json"))

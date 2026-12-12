@@ -65,21 +65,27 @@ def require_matching_chart(expected: LibraryChart, actual: LibraryChart) -> None
         return isclose(a,b,rel_tol=0.0,abs_tol=0.002)
     if (len(expected.beat_times)!=len(actual.beat_times)
             or not all(close(a,b) for a,b in zip(expected.beat_times,actual.beat_times))):
-        raise ValueError("packaged beat grid differs")
+        first=next((i for i,(a,b) in enumerate(zip(expected.beat_times,actual.beat_times))
+                    if not close(a,b)),min(len(expected.beat_times),len(actual.beat_times)))
+        raise ValueError(f"packaged beat grid differs: expected {len(expected.beat_times)} beats, "
+                         f"decoded {len(actual.beat_times)}, first difference index {first}")
     def note_matches(a,b):
         return ((a.string,a.fret,a.midi)==(b.string,b.fret,b.midi)
                 and close(a.time,b.time) and close(a.sustain or 0,b.sustain or 0)
                 and a.techniques==b.techniques)
     if len(expected.notes)!=len(actual.notes) or not all(
             note_matches(a,b) for a,b in zip(expected.notes,actual.notes)):
-        raise ValueError("packaged single notes differ")
+        first=next((i for i,(a,b) in enumerate(zip(expected.notes,actual.notes))
+                    if not note_matches(a,b)),min(len(expected.notes),len(actual.notes)))
+        raise ValueError(f"packaged single notes differ: expected {len(expected.notes)}, "
+                         f"decoded {len(actual.notes)}, first difference index {first}")
     if len(expected.chords)!=len(actual.chords):
         raise ValueError("packaged chord count differs")
-    for a,b in zip(expected.chords,actual.chords):
+    for i,(a,b) in enumerate(zip(expected.chords,actual.chords)):
         if (not close(a.time,b.time) or a.techniques!=b.techniques
                 or len(a.members)!=len(b.members) or not all(
                     note_matches(x,y) for x,y in zip(a.members,b.members))):
-            raise ValueError("packaged chord attacks or members differ")
+            raise ValueError(f"packaged chord attacks or members differ at index {i}")
         # Some converters represent sustain only on chordNote, not on chord.
         if a.sustain is not None and b.sustain is not None and not close(a.sustain,b.sustain):
             raise ValueError("packaged chord sustain differs")
@@ -97,7 +103,7 @@ def _decode_package_chart(package: Path, *, bridge: Path, private_root: Path) ->
         xml=Path(paths[0]).resolve()
         if not xml.is_relative_to(staging) or xml.suffix.lower()!=".xml":
             raise ValueError("packaged chart escaped private staging")
-        return parse_library_chart(xml,package_sha256=sha256_file(package))
+        return parse_library_chart(xml,package_sha256=sha256_file(package),bridge_decoded=True)
 
 
 def build_adaptive_psarc(preview: CandidatePreview, project_dir: Path, *,
