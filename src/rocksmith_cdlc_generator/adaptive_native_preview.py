@@ -7,7 +7,9 @@ from collections import Counter
 from tempfile import TemporaryDirectory
 from pathlib import Path
 
-from .adaptive_arrangement import AdaptiveDraft, HarmonySpan, _INTERVALS
+from .adaptive_arrangement import AdaptiveDraft, HarmonySpan, GuitarNoteEvent, BassEvent, _INTERVALS
+from .adaptive_lead import positions, _choose_positions, _range_ok
+from .fretboard import BassTuning, candidate_positions
 from .adaptive_groove import NativeBeatGrid, _grid_points
 from .adaptive_library_charts import LibraryChart, read_library_charts
 from .adaptive_preview import CandidatePreview, generate_harmony_preview, MODES
@@ -30,7 +32,11 @@ def library_preview(chart: LibraryChart, *, mode: str, capo: int | None=None,
                                 source_kind="native_library",notices=tuple(notices),draft=draft)
     def blocked(reason):
         return result(AdaptiveDraft(timeline_id=identity,blocker=reason))
-    if mode not in MODES or mode=="Exact lead melody" or chart.role=="bass":
+    if mode in ("Exact lead melody","Exact bass line"):
+        draft, extra = _native_single_notes(chart,identity,mode,low_fret,max_fret)
+        notices.extend(extra)
+        return result(draft)
+    if mode not in MODES or chart.role=="bass":
         return blocked("SELECT_GUITAR_CHORD_SOURCE_AND_HARMONY_MODE")
     if not chart.chords:
         return blocked("NO_EXPLICIT_LIBRARY_CHORDS")
@@ -98,6 +104,66 @@ def library_preview(chart: LibraryChart, *, mode: str, capo: int | None=None,
         return blocked("NO_SUPPORTED_LIBRARY_HARMONY")
     return result(generate_harmony_preview(tuple(spans),mode=mode,timeline_id=identity,
                                            grid=grid,capo=capo,low_fret=low_fret,max_fret=max_fret))
+
+
+def _native_single_notes(chart, identity, mode, low_fret, max_fret):
+    """Remap an entire monophonic chart at its native attacks and pitches."""
+    def blocked(reason):
+        return AdaptiveDraft(timeline_id=identity,blocker=reason), ()
+    is_bass=mode=="Exact bass line"
+    if chart.role != ("bass" if is_bass else "lead") or not _range_ok(low_fret,max_fret):
+        return blocked("INCOMPATIBLE_SOURCE_ROLE_OR_REGION")
+    if chart.chords or not chart.notes:
+        return blocked("MONOPHONIC_CHART_REQUIRED")
+    if any(n.techniques or n.string>=len(chart.tuning_midi) or
+           chart.tuning_midi[n.string]+n.fret+chart.capo!=n.midi for n in chart.notes):
+        return blocked("UNSUPPORTED_SOURCE_NOTE")
+    try:
+        points=_grid_points(NativeBeatGrid(package_sha256=chart.package_sha256,
+                            chart_sha256=chart.chart_sha256,beat_times=chart.beat_times),2)
+        tuning=BassTuning(name="Native bass tuning",open_midi=chart.tuning_midi) if is_bass else None
+    except ValueError:
+        return blocked("INVALID_NATIVE_GRID_OR_TUNING")
+    rows=[]
+    intervals=[]
+    generated=0
+    for i,n in enumerate(chart.notes):
+        next_attack=chart.notes[i+1].time if i+1<len(chart.notes) else None
+        if next_attack is not None and next_attack<=n.time:
+            return blocked("POLYPHONIC_NATIVE_NOTES")
+        if n.sustain is not None and n.sustain>0:
+            end=n.time+n.sustain
+            if next_attack is not None and end>next_attack+1e-9:
+                return blocked("OVERLAPPING_NATIVE_NOTES")
+        else:
+            boundary=bisect_right(points,n.time)
+            if boundary==len(points):
+                return blocked("NO_PRACTICE_DURATION_AVAILABLE")
+            end=points[boundary]
+            if next_attack is not None:
+                end=min(end,next_attack)
+            generated+=1
+        if not n.time<end:
+            return blocked("INVALID_NATIVE_NOTE_DURATION")
+        intervals.append((n.time,end))
+        if is_bass:
+            rows.append(tuple((p.string,p.fret) for p in candidate_positions(n.midi,tuning,max_fret=max_fret)
+                              if p.fret>=low_fret))
+        else:
+            rows.append(positions(n.midi,low_fret,max_fret))
+    chosen=_choose_positions(rows)
+    if not chosen:
+        return blocked("EXACT_PITCH_OUTSIDE_REGION")
+    events=[]
+    cls=BassEvent if is_bass else GuitarNoteEvent
+    for i,(n,(a,b),(st,fr)) in enumerate(zip(chart.notes,intervals,chosen)):
+        events.append(cls(start_seconds=a,end_seconds=b,midi=n.midi,string=st,fret=fr,
+                          source_id=f"{identity}:note:{i}"))
+    notices=(f"{generated} zero/unknown-sustain notes use generated short practice durations.",) if generated else ()
+    if is_bass:
+        return AdaptiveDraft(timeline_id=identity,bass=tuple(events),
+                             bass_tuning_midi=tuning.open_midi,learning_mode="exact_bass_line"),notices
+    return AdaptiveDraft(timeline_id=identity,guitar_notes=tuple(events),learning_mode="exact_melody"),notices
 
 
 def preview_library_package(source: Path, *, workspace_root: Path,rocksmith_root: Path,

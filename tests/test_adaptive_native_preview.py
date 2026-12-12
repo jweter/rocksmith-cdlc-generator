@@ -37,3 +37,24 @@ def test_no_harmony(tmp_path):
     p=m.library_preview(chart,mode="Bass roots")
     assert p.draft.blocker=="NO_SUPPORTED_LIBRARY_HARMONY"
     assert not p.draft.bass
+
+@pytest.mark.parametrize("role,mode,tuning,midi",[
+    ("lead","Exact lead melody",(40,45,50,55,59,64),64),
+    ("bass","Exact bass line",(26,33,38,43),38),
+])
+def test_native_exact_single_note_chart(tmp_path,role,mode,tuning,midi):
+    from rocksmith_cdlc_generator.adaptive_library_charts import LibraryNote
+    chart=parse(tmp_path,xml()).model_copy(update=dict(role=role,tuning_midi=tuning,
+        chords=(),notes=(LibraryNote(time=0.75,sustain=0.125,string=2,
+                                     fret=midi-tuning[2],midi=midi),
+                         LibraryNote(time=1.0,sustain=0,string=2,
+                                     fret=midi+1-tuning[2],midi=midi+1))))
+    # Guitar's selected source string must not exceed the model fret limit.
+    p=m.library_preview(chart,mode=mode,max_fret=12)
+    assert not p.draft.blocker
+    events=p.draft.bass or p.draft.guitar_notes
+    assert [(e.start_seconds,e.end_seconds,e.midi) for e in events]==[
+        (0.75,0.875,midi),(1.0,1.25,midi+1)]
+    if role=="bass":
+        assert p.draft.bass_tuning_midi==tuning
+    assert any("generated short practice" in notice for notice in p.notices)
