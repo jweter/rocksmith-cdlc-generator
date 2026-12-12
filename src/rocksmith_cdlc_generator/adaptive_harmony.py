@@ -1,7 +1,7 @@
 """Conservative harmonic analysis of the current reviewed export read model.
 
-Chord membership is explicit; unrelated simultaneous melody/bass notes are
-not combined into guessed chords. Results are candidate evidence, not authority.
+Explicit reviewed membership takes precedence. Exact coextensive physical
+voicings may be proposed from one guitar track; candidates are not authority.
 """
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ class HarmonicFinding(BaseModel):
     source_id: str
     pitch_classes: tuple[int, ...]
     lowest_pc: int
+    membership: Literal["reviewed", "physical_candidate", "single_note"] = "single_note"
     root_pc: int | None = None
     quality: Quality | None = None
     blocker: str | None = None
@@ -49,12 +50,59 @@ class HarmonyAnalysis(BaseModel):
     review_required: Literal[True] = True
 
 
+def _physical_chord_candidates(
+    arrangement: ReviewedExportArrangement,
+    used: set[int],
+) -> list[tuple[int, ...]]:
+    """Group only complete same-interval buckets with independently valid strings.
+
+    The reviewed projection does not retain GP voice/beat identity. Do not
+    claim these are reviewed chords or infer membership across composed tracks,
+    staggered attacks, unknown tuning, or partially reviewed groups.
+    """
+    tuning = arrangement.tuning_midi
+    if (arrangement.capo != 0 or tuning is None or len(tuning) != 6
+            or any(not 0 <= pitch <= 127 for pitch in tuning)
+            or any(a >= b for a, b in zip(tuning, tuning[1:]))):
+        return []
+    buckets = {}
+    for note in arrangement.notes:
+        key = (note.source_start_seconds, note.source_duration_seconds,
+               note.reviewed_start_seconds, note.reviewed_duration_seconds)
+        buckets.setdefault(key, []).append(note)
+    source_counts = {}
+    reviewed_counts = {}
+    for note in arrangement.notes:
+        source_counts[note.source_start_seconds] = source_counts.get(note.source_start_seconds, 0) + 1
+        reviewed_counts[note.reviewed_start_seconds] = reviewed_counts.get(note.reviewed_start_seconds, 0) + 1
+    candidates = []
+    for members in buckets.values():
+        if (len(members) != source_counts[members[0].source_start_seconds] or
+                len(members) != reviewed_counts[members[0].reviewed_start_seconds]):
+            continue
+        if not 2 <= len(members) <= 6 or any(
+            n.source_event_index in used or
+            n.composition_source_track_index is not None or
+            n.composition_source_event_index is not None or
+            n.string_index is None or not 0 <= n.string_index < 6 or
+            n.fret is None or not 0 <= n.fret <= 24 or
+            not n.position_ready or
+            tuning[n.string_index] + n.fret != n.midi
+            for n in members
+        ):
+            continue
+        if len({n.string_index for n in members}) != len(members):
+            continue
+        candidates.append(tuple(sorted(n.source_event_index for n in members)))
+    return candidates
+
+
 def analyze_reviewed_harmony(arrangement: ReviewedExportArrangement) -> HarmonyAnalysis:
-    """Analyze exact coextensive, explicitly reviewed chord groups.
+    """Analyze reviewed groups and conservative physical chord candidates.
 
     The digest binds the actual projected notes, membership, source and
     recording identity. It is a projection revision, not a new timing solve.
-    Silence is represented by gaps; every non-chord note stays unresolved.
+    Silence is represented by gaps; every ungrouped note stays unresolved.
     """
     identity = hashlib.sha256(arrangement.model_dump_json().encode("utf-8")).hexdigest()
     meta = dict(timeline_id=identity, recording_sha256=arrangement.recording_sha256,
@@ -85,6 +133,11 @@ def analyze_reviewed_harmony(arrangement: ReviewedExportArrangement) -> HarmonyA
             i not in notes or i in used for i in group
         ):
             return blocked("INVALID_CHORD_MEMBERSHIP")
+        used.update(group)
+    reviewed_groups = set(groups)
+    candidates = _physical_chord_candidates(arrangement, used)
+    groups.extend(candidates)
+    for group in candidates:
         used.update(group)
     groups.extend((i,) for i in notes if i not in used)
     findings = []
@@ -119,6 +172,8 @@ def analyze_reviewed_harmony(arrangement: ReviewedExportArrangement) -> HarmonyA
             source_id=f"{identity}:" + ",".join(map(str, group)),
             pitch_classes=tuple(sorted(pcs)), lowest_pc=low, root_pc=root,
             quality=quality, blocker=reason,
+            membership=("reviewed" if group in reviewed_groups else
+                        "physical_candidate" if len(group) > 1 else "single_note"),
         ))
     findings.sort(key=lambda f: (f.start_seconds, f.source_event_indices))
     # Never turn intersecting evidence into an invented monophonic progression.

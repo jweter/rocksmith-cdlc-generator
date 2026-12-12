@@ -853,5 +853,5 @@ adaptive_arrangement_learning:
   approved_at: "2026-12-12"
   design: "docs/adaptive-arrangement-engine.md"
   scope: "Six-string guitar and four-string bass learning/acoustic editions"
-  state: "AR-01 merged #848; AR-02a reviewed harmonic extraction candidate, CI and review pending"
-  next: "Complete AR-02 automatic structured chord membership and cross-track evidence; retain existing Product Reality priority"
+  state: "AR-01 #848 and AR-02a #849 merged; AR-02b physical chord grouping candidate, CI and review pending"
+  next: "Complete AR-02 cross-track evidence and inversion-aware drafts; retain existing Product Reality priority"

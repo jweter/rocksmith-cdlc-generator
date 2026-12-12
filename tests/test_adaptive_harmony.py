@@ -132,3 +132,85 @@ def test_project_adapter_reads_current_projection(monkeypatch,tmp_path):
     d = harmony.draft_from_project_harmony(tmp_path,source_role=ArrangementRole.rhythm,
                                           instrument="bass")
     assert d.blocker == "REVIEWED_SOURCE_UNAVAILABLE" and not d.bass
+
+def physical_notes(start=7.13):
+    return [note(i,p,start,string_index=st,fret=f) for i,(p,st,f) in
+            enumerate(((48,1,3),(52,2,2),(55,3,0)))]
+
+
+def physical_arrangement(notes, groups=(), **kw):
+    a = arrangement(sorted(notes, key=lambda n: (n.source_start_seconds, n.reviewed_start_seconds)), groups)
+    return a.model_copy(update={"tuning_midi":(40,45,50,55,59,64), **kw})
+
+
+def test_automatic_physical_group_is_candidate_not_reviewed():
+    a = physical_arrangement(physical_notes())
+    before = a.model_dump_json()
+    f, = harmony.analyze_reviewed_harmony(a).findings
+    assert (f.root_pc,f.quality,f.membership,f.blocker) == (0,"major","physical_candidate",None)
+    for instrument in ("guitar","bass"):
+        d = harmony.draft_from_reviewed_harmony(a,instrument=instrument)
+        assert d.blocker is None and d.review_required
+        assert d.guitar or d.bass
+    assert a.model_dump_json() == before and not a.chord_groups
+
+
+def test_reviewed_group_precedes_automatic_group():
+    a = physical_arrangement(physical_notes(), [(0,1,2)])
+    f, = harmony.analyze_reviewed_harmony(a).findings
+    assert f.membership == "reviewed"
+
+
+@pytest.mark.parametrize("change", [
+    {"string_index":1,"fret":7},  # same string as first member
+    {"fret":3},  # physical pitch mismatch
+    {"position_ready":False},
+    {"source_start_seconds":7.14},  # only reviewed time matches
+    {"source_duration_seconds":1.0},
+    {"reviewed_duration_seconds":1.0},
+    {"composition_source_track_index":1,"composition_source_event_index":0},
+])
+def test_unproven_physical_group_is_not_guessed(change):
+    notes = physical_notes()
+    notes[1] = notes[1].model_copy(update=change)
+    a = physical_arrangement(notes)
+    result = harmony.analyze_reviewed_harmony(a)
+    assert result.blocker == "OVERLAPPING_HARMONIC_EVIDENCE"
+    assert all(f.membership == "single_note" for f in result.findings)
+    assert harmony.draft_from_reviewed_harmony(a,instrument="bass").blocker
+
+
+@pytest.mark.parametrize("change",[{"capo":2},{"tuning_midi":None},{"tuning_midi":(40,45,50,55)}])
+def test_unqualified_tuning_never_promotes_auto_group(change):
+    a = physical_arrangement(physical_notes(), **change)
+    assert harmony.analyze_reviewed_harmony(a).blocker == "OVERLAPPING_HARMONIC_EVIDENCE"
+
+
+def test_partial_review_membership_cannot_be_overridden():
+    a = physical_arrangement(physical_notes(), [(0,1)])
+    r = harmony.analyze_reviewed_harmony(a)
+    assert r.blocker == "OVERLAPPING_HARMONIC_EVIDENCE"
+    assert {f.membership for f in r.findings} == {"reviewed","single_note"}
+
+
+def test_unverified_physical_notes_remain_unresolved():
+    notes = physical_notes()
+    notes[1] = notes[1].model_copy(update={"trust_class":SourceTrustClass.symbolic_unverified})
+    a = physical_arrangement(notes)
+    f, = harmony.analyze_reviewed_harmony(a).findings
+    assert f.membership == "physical_candidate" and f.blocker == "UNVERIFIED_CHORD_MEMBER"
+    d = harmony.draft_from_reviewed_harmony(a,instrument="guitar")
+    assert d.blocker == "UNRESOLVED_HARMONIC_EVIDENCE"
+
+
+def test_automatic_group_preserves_rest_and_no_second_clock():
+    notes = physical_notes()
+    notes += [note(i+3,p,12.0,string_index=st,fret=f) for i,(p,st,f) in
+              enumerate(((43,0,3),(47,1,2),(50,2,0)))]
+    a = physical_arrangement(notes)
+    g = harmony.draft_from_reviewed_harmony(a,instrument="guitar")
+    b = harmony.draft_from_reviewed_harmony(a,instrument="bass")
+    assert g.blocker is None and b.blocker is None
+    assert g.timeline_id == b.timeline_id
+    assert [(e.start_seconds,e.end_seconds) for e in g.guitar] == [(7.13,7.13+2),(12,14)]
+    assert [(e.start_seconds,e.end_seconds) for e in b.bass] == [(7.13,7.13+2),(12,14)]
