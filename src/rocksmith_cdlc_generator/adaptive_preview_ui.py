@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from queue import Empty,Queue
-from threading import Thread
+from threading import Thread, Event
 import tkinter as tk
 from tkinter import ttk, filedialog
 
@@ -15,6 +15,9 @@ class AdaptivePreviewWindow(tk.Toplevel):
     def __init__(self,parent: tk.Misc,project: Path):
         super().__init__(parent)
         self.project=project
+        self.last_preview=None
+        self.audition_stop=Event()
+        self.audition_results=Queue()
         self.library_source: tuple[Path,Path] | None=None
         self.input_label=tk.StringVar(value="Input: current reviewed project")
         self.title("Adaptive arrangement preview")
@@ -24,11 +27,11 @@ class AdaptivePreviewWindow(tk.Toplevel):
         self.source=tk.StringVar(value="rhythm")
         self.capo=tk.StringVar(value="Auto")
         self.region=tk.StringVar(value="0-7")
-        self.status=tk.StringVar(value="Candidate only. Original song unchanged. Playback/export unavailable.")
+        self.status=tk.StringVar(value="Candidate only. Original song unchanged. Synthetic audition available after generation.")
         controls=ttk.Frame(self,padding=12)
         controls.pack(fill="x")
         for i,(label,var,values) in enumerate((
-            ("Style",self.mode,MODES),("Source role",self.source,("rhythm","lead")),
+            ("Style",self.mode,MODES),("Source role",self.source,("rhythm","lead","bass")),
             ("Output capo (cowboy/fingerstyle)",self.capo,("Auto",*(str(i) for i in range(8)))),
             ("Region (CAGED/lead/bass)",self.region,("0-7","5-12","10-17","12-24")),
         )):
@@ -44,6 +47,14 @@ class AdaptivePreviewWindow(tk.Toplevel):
         ttk.Button(controls,text="Use current project",command=self._use_project).grid(
             row=5,column=1,sticky="w",padx=4)
         self.generate_button.grid(row=6,column=1,sticky="e",pady=6)
+        self.audition_button=ttk.Button(controls,text="Listen (15s synthetic)",command=self._audition,state="disabled")
+        self.audition_button.grid(row=7,column=0,sticky="w",padx=4,pady=4)
+        self.stop_button=ttk.Button(controls,text="Stop audition",command=self.audition_stop.set,state="disabled")
+        self.stop_button.grid(row=7,column=1,sticky="w",padx=4,pady=4)
+        self.audition_status=tk.StringVar(value="")
+        ttk.Label(controls,textvariable=self.audition_status,wraplength=650).grid(
+            row=8,column=0,columnspan=2,sticky="w")
+        self.protocol("WM_DELETE_WINDOW",self._close)
         ttk.Label(self,textvariable=self.status,wraplength=700).pack(fill="x",padx=12,pady=4)
         frame=ttk.Frame(self,padding=12)
         frame.pack(fill="both",expand=True)
@@ -78,6 +89,8 @@ class AdaptivePreviewWindow(tk.Toplevel):
         self.input_label.set("Input: current reviewed project")
 
     def _generate(self):
+        self.last_preview=None
+        self.audition_button.configure(state="disabled")
         self.generate_button.configure(state="disabled")
         self.status.set("Generating review-required candidate...")
         self.tree.delete(*self.tree.get_children())
@@ -119,5 +132,43 @@ class AdaptivePreviewWindow(tk.Toplevel):
         self.status.set(f"{result.mode}: {result.original_note_count} original notes; "
                         f"{result.candidate_event_count} candidate events. "
                         "Showing up to 200 events. Candidate only; no export. "+ " ".join(result.notices))
+        self.last_preview=result
+        self.audition_button.configure(state="normal")
         for row in preview_rows(result):
             self.tree.insert("","end",values=row)
+    def _audition(self):
+        if self.last_preview is None:
+            return
+        draft=self.last_preview.draft
+        self.audition_stop.clear()
+        self.audition_button.configure(state="disabled")
+        self.generate_button.configure(state="disabled")
+        self.stop_button.configure(state="normal")
+        self.audition_status.set("Preparing synthetic pitch preview (last generated arrangement).")
+        stop=self.audition_stop
+        def worker():
+            try:
+                from .adaptive_audition import render_candidate,play_candidate
+                clip=render_candidate(draft)
+                if not stop.is_set():
+                    play_candidate(clip,stop)
+                self.audition_results.put(None)
+            except Exception as exc:
+                self.audition_results.put(type(exc).__name__)
+        Thread(target=worker,daemon=True).start()
+        self.after(100,self._poll_audition)
+
+    def _poll_audition(self):
+        try:
+            error=self.audition_results.get_nowait()
+        except Empty:
+            self.after(100,self._poll_audition)
+            return
+        self.audition_status.set(f"Audition unavailable: {error}" if error else "Audition ended.")
+        self.generate_button.configure(state="normal")
+        self.audition_button.configure(state="normal" if self.last_preview else "disabled")
+        self.stop_button.configure(state="disabled")
+
+    def _close(self):
+        self.audition_stop.set()
+        self.destroy()

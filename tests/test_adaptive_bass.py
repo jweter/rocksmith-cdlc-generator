@@ -29,3 +29,30 @@ def test_rests_determinism_and_atomic_failure():
     assert [(e.start_seconds,e.end_seconds) for e in d.bass]==[(1,2),(4,5)]
     assert optimized_bass_draft(spans,timeline_id="t",low_fret=0,max_fret=0).blocker
     assert optimized_bass_draft((span(0,bass=4),),timeline_id="t",mode="root_fifth_octave").blocker
+def test_endpoint_pruning_is_lossless_for_sequence_cost():
+    from itertools import product
+    from rocksmith_cdlc_generator.adaptive_bass import _patterns,_path_cost,_step
+    from rocksmith_cdlc_generator.fretboard import candidate_positions
+    s=span(0,"maj7",bass=4)
+    raw=[]
+    for start in range(28,68):
+        if start%12!=4:
+            continue
+        rows=[candidate_positions(start+offset,E_STANDARD,max_fret=24) for offset in (0,3,7,8)]
+        if all(rows):
+            raw.extend(product(*rows))
+    kept=_patterns(s,"chord_tones",E_STANDARD,0,24)
+    assert len(raw)>32 and len(kept)==len({(p[0].midi,p[0].string,p[0].fret,p[-1].midi,p[-1].string,p[-1].fret) for p in raw})
+    for entry in (raw[0][0],raw[-1][0]):
+        for exit in (raw[0][-1],raw[-1][-1]):
+            score=lambda p:_step(entry,p[0])+_path_cost(p)+_step(p[-1],exit)
+            assert min(map(score,kept))==min(map(score,raw))
+
+def test_inversion_reason_and_open_string_transition():
+    from rocksmith_cdlc_generator.adaptive_bass import _step
+    from rocksmith_cdlc_generator.fretboard import FretPosition
+    a=FretPosition(midi=28,string=0,fret=0)
+    b=FretPosition(midi=38,string=1,fret=5)
+    assert _step(a,b)==11
+    d=optimized_bass_draft((span(0,bass=4),),timeline_id="t",mode="root_fifth_octave")
+    assert d.blocker=="INVERSION_UNSUPPORTED_FOR_PATTERN"

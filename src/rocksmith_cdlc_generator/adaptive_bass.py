@@ -12,7 +12,7 @@ Pattern = Literal["roots","root_fifth_octave","chord_tones"]
 
 
 def _step(a: FretPosition,b: FretPosition) -> int:
-    return 2*abs(a.fret-b.fret)+abs(a.string-b.string)+abs(a.midi-b.midi)
+    return (2*abs(a.fret-b.fret) if a.fret and b.fret else 0)+abs(a.string-b.string)+abs(a.midi-b.midi)
 
 
 def _path_cost(path: tuple[FretPosition,...]) -> int:
@@ -43,7 +43,15 @@ def _patterns(span: HarmonySpan,mode: Pattern,tuning: BassTuning,
                     if p.fret>=low_fret) for off in offsets]
         if all(rows):
             choices.extend(product(*rows))
-    return tuple(sorted(choices,key=lambda p:(_path_cost(p),_key(p)))[:32])
+    # For a fixed entry and exit position, only the best internal phrase
+    # matters to the additive sequence objective. Retain every endpoint pair.
+    best = {}
+    for path in choices:
+        endpoints = (_key((path[0],)), _key((path[-1],)))
+        if endpoints not in best or (_path_cost(path),_key(path)) < (
+                _path_cost(best[endpoints]),_key(best[endpoints])):
+            best[endpoints] = path
+    return tuple(sorted(best.values(),key=lambda p:(_path_cost(p),_key(p))))
 
 
 def optimized_bass_draft(
@@ -64,6 +72,8 @@ def optimized_bass_draft(
         tuning=BassTuning.model_validate(tuning.model_dump())
     except (AttributeError,ValueError):
         return blocked("INVALID_BASS_TUNING")
+    if mode == "root_fifth_octave" and any(s.lowest_pc != s.root_pc for s in spans):
+        return blocked("INVERSION_UNSUPPORTED_FOR_PATTERN")
     states=[]
     for span in spans:
         rows=_patterns(span,mode,tuning,low_fret,max_fret)
@@ -78,7 +88,14 @@ def optimized_bass_draft(
                     ((cost+_step(paths[-1][-1],row[0]),paths) for cost,paths in states),
                     key=lambda x:(x[0],tuple(_key(p) for p in x[1])))
                 next_states.append((cost+_path_cost(row),paths+(row,)))
-        states=next_states
+        # Future transition cost depends only on the exit position.
+        best_exit = {}
+        for cost,paths in next_states:
+            key = _key((paths[-1][-1],))
+            rank = (cost,tuple(_key(p) for p in paths))
+            if key not in best_exit or rank < best_exit[key][0]:
+                best_exit[key] = (rank,(cost,paths))
+        states=[v[1] for v in best_exit.values()]
     _,paths=min(states,key=lambda x:(x[0],tuple(_key(p) for p in x[1])))
     events=[]
     for s,row in zip(spans,paths):
