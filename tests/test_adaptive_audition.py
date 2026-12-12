@@ -47,3 +47,28 @@ def test_playback_uses_dedicated_device_and_stops(monkeypatch):
     monkeypatch.setattr(audio_output,"preferred_output_device",lambda _:SimpleNamespace(index=7))
     play_candidate(render_candidate(draft(),sample_rate=8000),stop)
     assert len(writes)==1 and len(writes[0])==2048
+
+def test_original_backing_uses_clip_recording_offset(tmp_path,monkeypatch):
+    import wave
+    from rocksmith_cdlc_generator import waveform_cache
+    from rocksmith_cdlc_generator.adaptive_audition import AuditionClip,mix_project_backing
+    from tests.test_guitar_rocksmith_xml import _manifest
+    project=tmp_path/"project"
+    manifest=_manifest(project)
+    manifest.save(project)
+    path=project/"original.wav"
+    with wave.open(str(path),"wb") as out:
+        out.setnchannels(2)
+        out.setsampwidth(2)
+        out.setframerate(8000)
+        out.writeframes(array("h",[100,300]*8000+[1000,3000]*8000).tobytes())
+    monkeypatch.setattr(waveform_cache,"normalized_audio_path",lambda _:path)
+    clip=AuditionClip(1.0,8000,array("h",[1000]*32).tobytes())
+    mixed=mix_project_backing(clip,project,recording_sha256=manifest.source_sha256,
+                              backing_gain=0.5,candidate_gain=0.5)
+    samples=array("h")
+    samples.frombytes(mixed.pcm)
+    assert list(samples)==[1500]*32
+    assert mixed.start_seconds==1.0 and mixed.sample_rate==8000
+    with pytest.raises(ValueError,match="different recording"):
+        mix_project_backing(clip,project,recording_sha256="b"*64)
