@@ -301,3 +301,18 @@ def test_project_notes_maps_bend_points_through_nonuniform_reviewed_timing() -> 
     assert note.reviewed_duration_seconds == pytest.approx(1.0)
     assert [point.position for point in note.bend_points] == pytest.approx([0.0, 0.6, 1.0])
     assert [point.semitones for point in note.bend_points] == [0.0, 1.0, 2.0]
+
+def test_multiple_reviewed_exports_share_one_transaction(tmp_path, monkeypatch):
+    state = {"held": False}
+    monkeypatch.setattr(export_module, "score_mapping_transaction", _locked_transaction(state))
+    calls = []
+    def load(project, role):
+        assert state["held"] and project == tmp_path.resolve()
+        calls.append(role)
+        return role
+    monkeypatch.setattr(export_module, "_reviewed_export_arrangement_locked", load)
+    roles = (ArrangementRole.rhythm, ArrangementRole.bass)
+    assert export_module.reviewed_export_arrangements(tmp_path, roles) == roles
+    assert calls == list(roles) and not state["held"]
+    with pytest.raises(ValueError):
+        export_module.reviewed_export_arrangements(tmp_path, (roles[0],roles[0]))

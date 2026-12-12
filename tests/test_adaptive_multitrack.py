@@ -175,3 +175,18 @@ def test_bass_onset_inversion_drives_both_drafts():
     v = gd.guitar[0].voicing
     pitches = [p+f+v.capo for p,f in zip((40,45,50,55,59,64),v.frets) if f>=0]
     assert min(pitches)%12 == 4 and {p%12 for p in pitches} == {0,4,7}
+
+def test_low_confidence_bass_cannot_corroborate():
+    r = reconcile_harmony(guitar(),(bass(import_confidence=0.79),))
+    assert r.spans[0].blockers == ("UNQUALIFIED_BASS_EVIDENCE",)
+
+
+def test_multitrack_project_adapter_uses_atomic_loader(tmp_path,monkeypatch):
+    from rocksmith_cdlc_generator import adaptive_multitrack as m
+    def load(project,roles):
+        assert project == tmp_path and roles == (ArrangementRole.rhythm,ArrangementRole.bass)
+        return guitar(),bass()
+    monkeypatch.setattr(m,"reviewed_export_arrangements",load)
+    d = m.draft_from_project_multitrack(tmp_path,primary_role=ArrangementRole.rhythm,
+                                       secondary_roles=(ArrangementRole.bass,),instrument="bass")
+    assert d.blocker is None and d.bass

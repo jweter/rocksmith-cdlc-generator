@@ -37,6 +37,7 @@ class HarmonicFinding(BaseModel):
     root_pc: int | None = None
     quality: Quality | None = None
     blocker: str | None = None
+    minimum_import_confidence: float = 0.0
 
 
 class HarmonyAnalysis(BaseModel):
@@ -122,6 +123,8 @@ def analyze_reviewed_harmony(arrangement: ReviewedExportArrangement) -> HarmonyA
            n.reviewed_start_seconds + n.reviewed_duration_seconds <= n.reviewed_start_seconds
            for n in notes.values()):
         return blocked("INVALID_REVIEWED_CLOCK")
+    if arrangement.capo != 0:
+        return blocked("SOURCE_CAPO_PITCH_UNQUALIFIED")
     if arrangement.role is ArrangementRole.bass:
         return blocked("BASS_NOT_HARMONY_AUTHORITY")
     if not notes:
@@ -153,6 +156,8 @@ def analyze_reviewed_harmony(arrangement: ReviewedExportArrangement) -> HarmonyA
             reason = "MELODY_OR_SINGLE_NOTE"
         elif any(n.review_required or n.trust_class not in _TRUSTED for n in members):
             reason = "UNVERIFIED_CHORD_MEMBER"
+        elif any(not isfinite(n.import_confidence) or n.import_confidence < 0.8 for n in members):
+            reason = "LOW_IMPORT_CONFIDENCE"
         elif any(n.techniques or n.bend_points or n.slide_target_fret is not None
                  or n.link_next for n in members):
             reason = "NONSTATIC_PITCH_OR_ARTICULATION"
@@ -172,6 +177,7 @@ def analyze_reviewed_harmony(arrangement: ReviewedExportArrangement) -> HarmonyA
             source_id=f"{identity}:" + ",".join(map(str, group)),
             pitch_classes=tuple(sorted(pcs)), lowest_pc=low, root_pc=root,
             quality=quality, blocker=reason,
+            minimum_import_confidence=min(n.import_confidence for n in members),
             membership=("reviewed" if group in reviewed_groups else
                         "physical_candidate" if len(group) > 1 else "single_note"),
         ))

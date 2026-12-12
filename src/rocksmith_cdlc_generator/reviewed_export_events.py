@@ -215,21 +215,38 @@ def reviewed_export_arrangement(project_dir: Path, role: ArrangementRole) -> Rev
 
     project = project_dir.expanduser().resolve()
     with score_mapping_transaction(project):
-        timing = _reviewed_arrangement_timing_locked(project, role)
-        source = _load_current_source_locked(project, timing)
-        track = source.tracks[0]
-        notes = _project_notes(source, timing)
-        chord_groups = _project_chord_groups_locked(project, timing)
-        return ReviewedExportArrangement(
-            role=role,
-            source_track_index=timing.source_track_index,
-            source_output_json=timing.source_output_json,
-            source_output_sha256=timing.source_output_sha256,
-            recording_sha256=timing.recording_sha256,
-            score_sha256=timing.score_sha256,
-            tuning_midi=None if track.tuning_midi is None else tuple(track.tuning_midi),
-            capo=track.capo,
-            notes=notes,
-            chord_groups=chord_groups,
-            human_confirmed_timing=True,
-        )
+        return _reviewed_export_arrangement_locked(project, role)
+
+
+def _reviewed_export_arrangement_locked(
+    project: Path, role: ArrangementRole,
+) -> ReviewedExportArrangement:
+    timing = _reviewed_arrangement_timing_locked(project, role)
+    source = _load_current_source_locked(project, timing)
+    track = source.tracks[0]
+    notes = _project_notes(source, timing)
+    chord_groups = _project_chord_groups_locked(project, timing)
+    return ReviewedExportArrangement(
+        role=role,
+        source_track_index=timing.source_track_index,
+        source_output_json=timing.source_output_json,
+        source_output_sha256=timing.source_output_sha256,
+        recording_sha256=timing.recording_sha256,
+        score_sha256=timing.score_sha256,
+        tuning_midi=None if track.tuning_midi is None else tuple(track.tuning_midi),
+        capo=track.capo,
+        notes=notes,
+        chord_groups=chord_groups,
+        human_confirmed_timing=True,
+    )
+
+
+def reviewed_export_arrangements(
+    project_dir: Path, roles: tuple[ArrangementRole, ...],
+) -> tuple[ReviewedExportArrangement, ...]:
+    """Resolve all requested lanes under one current score transaction."""
+    if not roles or len(set(roles)) != len(roles):
+        raise ValueError("distinct reviewed arrangement roles required")
+    project = project_dir.expanduser().resolve()
+    with score_mapping_transaction(project):
+        return tuple(_reviewed_export_arrangement_locked(project, role) for role in roles)

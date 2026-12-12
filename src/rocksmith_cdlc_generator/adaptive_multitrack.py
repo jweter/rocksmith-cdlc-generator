@@ -4,13 +4,14 @@ from __future__ import annotations
 import hashlib
 import json
 from math import isclose, isfinite
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
 from .adaptive_arrangement import AdaptiveDraft, HarmonySpan, build_adaptive_draft
 from .adaptive_harmony import HarmonicFinding, analyze_reviewed_harmony
-from .reviewed_export_events import ReviewedExportArrangement
+from .reviewed_export_events import ReviewedExportArrangement, reviewed_export_arrangements
 from .score_source import ArrangementRole
 from .source_import import SourceTrustClass
 
@@ -141,7 +142,8 @@ def reconcile_harmony(
             for n in matching:
                 bass_indices.append(n.source_event_index)
                 if (n.review_required or n.trust_class not in _TRUSTED or n.techniques
-                        or n.bend_points or n.slide_target_fret is not None or n.link_next):
+                        or n.bend_points or n.slide_target_fret is not None or n.link_next
+                        or not isfinite(n.import_confidence) or n.import_confidence < 0.8):
                     issues.append("UNQUALIFIED_BASS_EVIDENCE")
                     continue
                 if n.midi % 12 not in f.pitch_classes:
@@ -199,3 +201,19 @@ def draft_from_multitrack_harmony(
         ))
     return build_adaptive_draft(tuple(spans), timeline_id=result.timeline_id,
                                 instrument=instrument, bass_mode=bass_mode, capo=capo)
+def draft_from_project_multitrack(
+    project_dir: Path,
+    *,
+    primary_role: ArrangementRole,
+    secondary_roles: tuple[ArrangementRole, ...],
+    instrument: Literal["guitar", "bass"],
+    bass_mode: Literal["roots", "root_fifth_octave"] = "roots",
+    capo: int | None = None,
+) -> AdaptiveDraft:
+    """Read one atomic snapshot through existing reviewed-source authority."""
+    try:
+        primary, *additional = reviewed_export_arrangements(project_dir, (primary_role, *secondary_roles))
+    except (ValueError, OSError):
+        return AdaptiveDraft(timeline_id="", blocker="REVIEWED_SOURCE_UNAVAILABLE")
+    return draft_from_multitrack_harmony(primary, tuple(additional), instrument=instrument,
+                                         bass_mode=bass_mode, capo=capo)

@@ -186,7 +186,8 @@ def test_unproven_physical_group_is_not_guessed(change):
 @pytest.mark.parametrize("change",[{"capo":2},{"tuning_midi":None},{"tuning_midi":(40,45,50,55)}])
 def test_unqualified_tuning_never_promotes_auto_group(change):
     a = physical_arrangement(physical_notes(), **change)
-    assert harmony.analyze_reviewed_harmony(a).blocker == "OVERLAPPING_HARMONIC_EVIDENCE"
+    expected = "SOURCE_CAPO_PITCH_UNQUALIFIED" if "capo" in change else "OVERLAPPING_HARMONIC_EVIDENCE"
+    assert harmony.analyze_reviewed_harmony(a).blocker == expected
 
 
 def test_partial_review_membership_cannot_be_overridden():
@@ -217,3 +218,10 @@ def test_automatic_group_preserves_rest_and_no_second_clock():
     assert g.timeline_id == b.timeline_id
     assert [(e.start_seconds,e.end_seconds) for e in g.guitar] == [(7.13,7.13+2),(12,14)]
     assert [(e.start_seconds,e.end_seconds) for e in b.bass] == [(7.13,7.13+2),(12,14)]
+
+def test_confidence_evidence_and_unqualified_source_capo():
+    a = arrangement([note(0,48),note(1,52,import_confidence=0.79),note(2,55)],[(0,1,2)])
+    f, = harmony.analyze_reviewed_harmony(a).findings
+    assert f.minimum_import_confidence == 0.79 and f.blocker == "LOW_IMPORT_CONFIDENCE"
+    a = a.model_copy(update={"capo":2})
+    assert harmony.analyze_reviewed_harmony(a).blocker == "SOURCE_CAPO_PITCH_UNQUALIFIED"
