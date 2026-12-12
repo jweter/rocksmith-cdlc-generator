@@ -156,3 +156,45 @@ def test_both_lanes_run_the_same_comparator(tmp_path: Path, lane: str) -> None:
     assert differential.verdict == "FAIL"
     assert report["verdict"] == "FAIL"
     assert report["lane"] == lane
+
+
+def test_report_hashes_the_compared_snapshot_not_later_file_contents(tmp_path: Path, monkeypatch) -> None:
+    from hashlib import sha256
+    from rocksmith_cdlc_generator import corpus_differential_harness as harness
+
+    reference = _write(tmp_path / "reference.json", _notes())
+    generated = _write(tmp_path / "generated.json", _notes())
+    original = generated.read_bytes()
+    compare = harness.compare_arrangements
+
+    def compare_then_change(*args, **kwargs):
+        result = compare(*args, **kwargs)
+        _write(generated, _notes(shift=0.2))
+        return result
+
+    monkeypatch.setattr(harness, "compare_arrangements", compare_then_change)
+    differential, report, _ = run_corpus_differential_harness(
+        reference_path=reference, generated_path=generated, trust_tier="A",
+        lane="independent_generation", out_path=tmp_path / "report.json",
+    )
+    assert differential.verdict == "PASS"
+    assert report["input_sha256"]["generated"] == sha256(original).hexdigest()
+    assert report["input_sha256"]["generated"] != sha256(generated.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize("alias", ["reference", "generated", "hardlink"])
+def test_report_cannot_overwrite_input_notes(tmp_path: Path, alias: str) -> None:
+    reference = _write(tmp_path / "reference.json", _notes())
+    generated = _write(tmp_path / "generated.json", _notes())
+    before = reference.read_bytes(), generated.read_bytes()
+    if alias == "hardlink":
+        out = tmp_path / "alias.json"
+        out.hardlink_to(reference)
+    else:
+        out = reference if alias == "reference" else generated
+    with pytest.raises(CorpusDifferentialHarnessError, match="aliases an input"):
+        run_corpus_differential_harness(
+            reference_path=reference, generated_path=generated, trust_tier="A",
+            lane="independent_generation", out_path=out,
+        )
+    assert (reference.read_bytes(), generated.read_bytes()) == before
