@@ -138,3 +138,15 @@ def test_a_capo_is_not_used_for_a_marginal_saving():
     open_position = build_vocabulary_draft(spans, timeline_id="t", capo=0)
     assert cheaper_with_capo.blocker is None and open_position.blocker is None
     assert {e.voicing.capo for e in build_vocabulary_draft(spans, timeline_id="t").guitar} == {0}
+
+
+def test_generated_partials_share_solver_and_preserve_inversion():
+    from rocksmith_cdlc_generator.adaptive_guitar import optimized_guitar_draft,voicing_pitches
+    s=HarmonySpan(start_seconds=1.0,end_seconds=2.0,root_pc=C,quality="major",
+                  source_id="slash",bass_pc=E)
+    a=build_vocabulary_draft((s,),timeline_id="t",generated_partials=True)
+    b=optimized_guitar_draft((s,),timeline_id="t")
+    assert a==b and a.blocker is None
+    pitches=voicing_pitches(a.guitar[0].voicing)
+    assert min(pitches)%12==E and {p%12 for p in pitches}=={C,E,G}
+    assert build_vocabulary_draft((s,),timeline_id="t",generated_partials=False).blocker

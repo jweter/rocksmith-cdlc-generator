@@ -63,3 +63,27 @@ AR-02c review hardening (#851): composed-source projections are blocked until no
 AR-03a adds `adaptive_guitar_vocabulary.build_vocabulary_draft`. It widens the explicit harmony qualities to dom7, maj7, min7, sus2 and sus4 (AR-01's builder still draws only on its own open triads, so those qualities still block there), and adds original standard-tuning open and partial shapes. Every shape is proved by test to sound exactly its quality's pitch classes at every capo 0-7, so the sounding key is preserved and no chord is invented. One global capo is chosen per arrangement by a deterministic least-effort path over the progression (fretted strings plus left-hand transition cost, a fixed penalty for using a capo, ties broken to the lowest capo and index path). A progression whose cheapest path still exceeds the transition limit is blocked as `DIFFICULT_PROGRESSION`; one with no shared capo is `NO_SHARED_OPEN_CHORD_CAPO`. Nothing is simplified, substituted or retuned silently.
 
 Open in AR-03: barre and movable vocabulary (AR-06), timing-aware transition feasibility (AR-05), bass (AR-04), and consuming extended qualities from extraction (AR-02 currently produces major, minor and power only). Candidates remain review-required; no export, package or gameplay claim. No external code copied.
+
+
+## AR-02d through AR-10 candidate batch (2026-12-12)
+
+AR-02c #851 verified merged at caf4bb71f9d01be81b6092d244e3543627c7548d, exact repaired head c8d9ca33fc359e26bf902ff04dedd1dda4668f29 passed all nine CI checks and Codex review. The following ten separately committed candidate increments build on that merge. All remain review-required; this table is not evidence of complete roadmap acceptance.
+
+| Slice | Implemented candidate scope | Remaining acceptance / limitations |
+|---|---|---|
+| AR-02d | Chord-tone inversion metadata, exact lowest guitar pitch or bass onset; cross-track bass onset drives candidate inversion | Existing RFO inversion restriction remains; unsupported voicing blocks |
+| AR-02e | Atomic multi-role reviewed loader, recorded minimum import confidence and conservative 0.8 threshold | Threshold is policy, not calibrated probability; source capo pitch convention still blocked; composed-origin independence open |
+| AR-03 | Exact low-position partial voicings, explicitly supplied dom7/maj7/min7/sus2/sus4, global capo and bounded transition search | Seventh-chord recognition not inferred; 24 candidates per chord/capo and heuristic playability; not a human fingering proof |
+| AR-04 | Roots, root-fifth-octave and inversion-aware chord tones in selectable four-string tuning/region; bounded sequence search | Beat-aware integration uses separate module; advanced groove/technique and original bass feel not verified |
+| AR-05 | Beat subdivisions from supplied TempoMap, preserve chord boundaries, syncopation and rests, grid digest | Caller must prove grid authority; straight subdivisions, no swing/accent or live promoted-grid adapter yet |
+| AR-06 | Exact CAGED-derived major/minor fragments in one region; bass regional chord tones | Connected region changes, explicit CAGED4BASS progression and ergonomic fingering review remain |
+| AR-07 | Exact monophonic lead pitch remap, distinct labelled chord-tone exercise | Complex articulations, polyphony, explicit shape-to-scale progression and beat-aware exercise pending |
+| AR-08 | Alternating low/high fingerstyle pattern, chord-tone walking on supplied beat grid | No integrated melody, passing chromatic notes, swing, or real-song musicality verification |
+| AR-09 | Verified private package copy and role inventory, sanitized evidence | No guitar/bass chart extraction to adaptive authority; no actual private commercial package exercised; rights and timeline acceptance unchanged |
+| AR-10 | Song Workspace preview with style/source/region/capo and event comparison, no install/export | No audio audition, backing choices, difficulty ladder, real desktop interaction or distinct export IDs verified |
+
+AR-11 validated XML/PSARC export and AR-12 independent real-song acceptance remain untouched. Current work is intentionally opt-in and does not write live game files or grant source/timing/export authority. Existing EOF parity remains the reference; no upstream code copied. Candidate optimizers use bounded heuristics and source times without re-solving alignment. Integrate with current promoted beat grid and perform unattended real-song/desktop tests before release.
+
+## Integrated AR-03 vocabulary (2026-12-12)
+
+Claude's #852 merged at 48e384b91f32b3be491ea8ab856d23eb2ca7ce3b. The batch uses its canonical Quality names and shared span validation, curated chord vocabulary and bounded transition solver; the generated partial search is an explicit expansion of that same solver. Inversions are filtered by the lowest sounding pitch in either vocabulary. Original #852 tests retained; AR-07 roundoff review finding corrected with a 1 ns comparison tolerance, not a new timing solve.

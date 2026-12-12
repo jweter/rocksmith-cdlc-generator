@@ -35,7 +35,7 @@ def test_corroborated_both_instruments_preserve_clock():
 
 
 @pytest.mark.parametrize("pitch,reason", [
-    (40,"BASS_INVERSION_REQUIRES_SUPPORT"), (37,"BASS_NON_CHORD_TONE"),
+    (37,"BASS_NON_CHORD_TONE"),
 ])
 def test_bass_disagreement_cannot_generate(pitch,reason):
     r = reconcile_harmony(guitar(),(bass(pitch),))
@@ -165,3 +165,28 @@ def test_material_secondary_boundary_difference_still_blocks():
     ]})
     r = reconcile_harmony(g,(lead,))
     assert "SECONDARY_CHORD_INTERVAL_MISMATCH" in r.spans[0].blockers
+
+def test_bass_onset_inversion_drives_both_drafts():
+    g,b = guitar(),bass(40)
+    gd = draft_from_multitrack_harmony(g,(b,),instrument="guitar")
+    bd = draft_from_multitrack_harmony(g,(b,),instrument="bass")
+    assert gd.blocker is None and bd.blocker is None
+    assert bd.bass[0].midi % 12 == 4
+    v = gd.guitar[0].voicing
+    pitches = [p+f+v.capo for p,f in zip((40,45,50,55,59,64),v.frets) if f>=0]
+    assert min(pitches)%12 == 4 and {p%12 for p in pitches} == {0,4,7}
+
+def test_low_confidence_bass_cannot_corroborate():
+    r = reconcile_harmony(guitar(),(bass(import_confidence=0.79),))
+    assert r.spans[0].blockers == ("UNQUALIFIED_BASS_EVIDENCE",)
+
+
+def test_multitrack_project_adapter_uses_atomic_loader(tmp_path,monkeypatch):
+    from rocksmith_cdlc_generator import adaptive_multitrack as m
+    def load(project,roles):
+        assert project == tmp_path and roles == (ArrangementRole.rhythm,ArrangementRole.bass)
+        return guitar(),bass()
+    monkeypatch.setattr(m,"reviewed_export_arrangements",load)
+    d = m.draft_from_project_multitrack(tmp_path,primary_role=ArrangementRole.rhythm,
+                                       secondary_roles=(ArrangementRole.bass,),instrument="bass")
+    assert d.blocker is None and d.bass

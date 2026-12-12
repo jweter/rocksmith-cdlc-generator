@@ -14,6 +14,7 @@ from typing import Literal, NamedTuple
 
 from .adaptive_arrangement import (
     _OPEN,
+    _GUITAR,
     AdaptiveDraft,
     GuitarEvent,
     GuitarVoicing,
@@ -75,6 +76,7 @@ VOCABULARY: tuple[Shape, ...] = tuple(
 
 def shapes_for(
     root_pc: int, quality: Quality, capo: int, *, allow_partial: bool = True,
+    bass_pc: int | None = None,
 ) -> tuple[Shape, ...]:
     """Shapes that, played with ``capo``, sound exactly this chord."""
     return tuple(
@@ -83,6 +85,8 @@ def shapes_for(
         and (s.root_pc + capo) % 12 == root_pc
         and (allow_partial or s.kind == "open")
         and _matches(s.frets, capo, root_pc, quality)
+        and min(p + f + capo for p, f in zip(_GUITAR, s.frets) if f >= 0) % 12
+        == (root_pc if bass_pc is None else bass_pc)
     )
 
 
@@ -134,6 +138,7 @@ def build_vocabulary_draft(
     capo: int | None = None,
     allow_partial: bool = True,
     max_transition_cost: int = DEFAULT_MAX_TRANSITION_COST,
+    generated_partials: bool = False,
 ) -> AdaptiveDraft:
     """Pick one global capo and one shape per span with the least playing effort."""
     def blocked(reason: str) -> AdaptiveDraft:
@@ -147,7 +152,7 @@ def build_vocabulary_draft(
         return blocked("TOO_MANY_HARMONY_SPANS")
     if capo is not None and (type(capo) is not int or not 0 <= capo <= 7):
         return blocked("INVALID_CAPO")
-    if type(allow_partial) is not bool:
+    if type(allow_partial) is not bool or type(generated_partials) is not bool:
         return blocked("UNSUPPORTED_MODE")
     if type(max_transition_cost) is not int or not 0 <= max_transition_cost <= 64:
         return blocked("INVALID_TRANSITION_LIMIT")
@@ -155,8 +160,20 @@ def build_vocabulary_draft(
     playable = False
     best: tuple[int, int, tuple[int, ...], list[tuple[Shape, ...]]] | None = None
     for candidate in range(8) if capo is None else (capo,):
-        options = [shapes_for(s.root_pc, s.quality, candidate, allow_partial=allow_partial)
-                   for s in spans]
+        options = []
+        for span in spans:
+            curated = shapes_for(span.root_pc, span.quality, candidate,
+                                 allow_partial=allow_partial, bass_pc=span.lowest_pc)
+            if generated_partials and allow_partial:
+                # Lazy import avoids a cyclic import at module initialization.
+                from .adaptive_guitar import easy_voicings
+                extra = tuple(Shape((span.root_pc-candidate)%12, span.quality,
+                                    v.frets, "partial") for v in easy_voicings(span, candidate))
+                unique = {shape.frets: shape for shape in curated}
+                for shape in extra:
+                    unique.setdefault(shape.frets,shape)
+                curated = tuple(unique.values())
+            options.append(curated)
         if not all(options):
             continue
         playable = True

@@ -37,6 +37,7 @@ class HarmonicFinding(BaseModel):
     root_pc: int | None = None
     quality: Quality | None = None
     blocker: str | None = None
+    minimum_import_confidence: float = 0.0
 
 
 class HarmonyAnalysis(BaseModel):
@@ -122,6 +123,8 @@ def analyze_reviewed_harmony(arrangement: ReviewedExportArrangement) -> HarmonyA
            n.reviewed_start_seconds + n.reviewed_duration_seconds <= n.reviewed_start_seconds
            for n in notes.values()):
         return blocked("INVALID_REVIEWED_CLOCK")
+    if arrangement.capo != 0:
+        return blocked("SOURCE_CAPO_PITCH_UNQUALIFIED")
     if arrangement.role is ArrangementRole.bass:
         return blocked("BASS_NOT_HARMONY_AUTHORITY")
     if not notes:
@@ -153,6 +156,8 @@ def analyze_reviewed_harmony(arrangement: ReviewedExportArrangement) -> HarmonyA
             reason = "MELODY_OR_SINGLE_NOTE"
         elif any(n.review_required or n.trust_class not in _TRUSTED for n in members):
             reason = "UNVERIFIED_CHORD_MEMBER"
+        elif any(not isfinite(n.import_confidence) or n.import_confidence < 0.8 for n in members):
+            reason = "LOW_IMPORT_CONFIDENCE"
         elif any(n.techniques or n.bend_points or n.slide_target_fret is not None
                  or n.link_next for n in members):
             reason = "NONSTATIC_PITCH_OR_ARTICULATION"
@@ -172,6 +177,7 @@ def analyze_reviewed_harmony(arrangement: ReviewedExportArrangement) -> HarmonyA
             source_id=f"{identity}:" + ",".join(map(str, group)),
             pitch_classes=tuple(sorted(pcs)), lowest_pc=low, root_pc=root,
             quality=quality, blocker=reason,
+            minimum_import_confidence=min(n.import_confidence for n in members),
             membership=("reviewed" if group in reviewed_groups else
                         "physical_candidate" if len(group) > 1 else "single_note"),
         ))
@@ -189,9 +195,9 @@ def draft_from_reviewed_harmony(
     bass_mode: Literal["roots", "root_fifth_octave"] = "roots",
     capo: int | None = None,
 ) -> AdaptiveDraft:
-    """Only fully resolved root-position spans can enter AR-01.
+    """Only fully resolved harmony spans can enter the candidate engine.
 
-    Inversions remain explicit evidence, not silently discarded. Reanalyze
+    Inversions remain explicit evidence and must be preserved by the candidate. Reanalyze
     the supplied projection every time; no stale cached span is accepted.
     """
     analysis = analyze_reviewed_harmony(arrangement)
@@ -202,11 +208,8 @@ def draft_from_reviewed_harmony(
         if f.blocker or f.root_pc is None or f.quality is None:
             return AdaptiveDraft(timeline_id=analysis.timeline_id,
                                  blocker="UNRESOLVED_HARMONIC_EVIDENCE")
-        if f.lowest_pc != f.root_pc:
-            return AdaptiveDraft(timeline_id=analysis.timeline_id,
-                                 blocker="INVERSION_NOT_SUPPORTED_BY_DRAFT")
         spans.append(HarmonySpan(start_seconds=f.start_seconds, end_seconds=f.end_seconds,
-                                 root_pc=f.root_pc, quality=f.quality, source_id=f.source_id))
+                                 root_pc=f.root_pc, quality=f.quality, source_id=f.source_id, bass_pc=f.lowest_pc))
     return build_adaptive_draft(tuple(spans), timeline_id=analysis.timeline_id,
                                 instrument=instrument, bass_mode=bass_mode, capo=capo)
 

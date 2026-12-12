@@ -853,5 +853,5 @@ adaptive_arrangement_learning:
   approved_at: "2026-12-12"
   design: "docs/adaptive-arrangement-engine.md"
   scope: "Six-string guitar and four-string bass learning/acoustic editions"
-  state: "AR-01 #848, AR-02a #849, AR-02b #850 and AR-02c #851 merged; AR-03a guitar chord vocabulary, global capo and transition optimization candidate (#852) in CI/review. Candidate helpers only: no export, package or gameplay claim"
-  next: "AR-02 inversion-aware drafts; remaining AR-03 (barre/movable, timing-aware transitions) and AR-04 bass sequence; retain existing Product Reality priority"
+  state: "AR-01 #848 through AR-02c #851 and AR-03a #852 merged; AR-02d/e and AR-03 through AR-10 integrated candidate batch #853, CI and review pending"
+  next: "Qualify source capo and composed-origin independence, integrate promoted beat grid and private chart intake, then AR-11/12; retain existing Product Reality priority"
