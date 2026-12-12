@@ -241,6 +241,23 @@ def build_parser() -> argparse.ArgumentParser:
     auto_pack.add_argument("--dlcbuilder-project", type=Path, help="Explicit .rs2dlc when more than one exists")
     auto_pack.add_argument("--timeout", type=int, default=3600, help="Process timeout in seconds (1-14400)")
 
+    from .adaptive_preview import MODES
+    adaptive = sub.add_parser("build-adaptive-psarc", help="Build a private adaptive edition of a reviewed project")
+    adaptive.add_argument("project", type=Path)
+    selection=adaptive.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--mode", choices=MODES)
+    selection.add_argument("--suite", action="store_true", help="Build and verify four standard learning editions")
+    adaptive.add_argument("--source-role", choices=["lead","rhythm","bass"], default="rhythm")
+    adaptive.add_argument("--capo", type=int)
+    adaptive.add_argument("--low-fret", type=int, default=0)
+    adaptive.add_argument("--max-fret", type=int, default=7)
+    adaptive.add_argument("--output", required=True, type=Path)
+    adaptive.add_argument("--packager", required=True, type=Path)
+    adaptive.add_argument("--packager-sha256", required=True)
+    adaptive.add_argument("--wwise", type=Path)
+    adaptive.add_argument("--bridge", type=Path)
+    adaptive.add_argument("--timeout", type=int, default=3600)
+
     launch = sub.add_parser("launch-dlcbuilder", help="Run build-readiness checks, then open the .rs2dlc project in DLC Builder")
     launch.add_argument("project", type=Path)
     launch.add_argument("--executable", required=True, type=Path, help="Path to DLC Builder executable")
@@ -469,6 +486,29 @@ def main() -> None:
             wwise=args.wwise, dlcbuilder_project=args.dlcbuilder_project,
             timeout_seconds=args.timeout,
         ))
+        return
+    if args.command == "build-adaptive-psarc":
+        from .adaptive_packager import build_adaptive_psarc,build_adaptive_suite
+        from .adaptive_preview import preview_project
+        from .score_source import ArrangementRole
+        if args.suite:
+            path=build_adaptive_suite(args.project,output_root=args.output,
+                source_role=args.source_role,packager=args.packager,
+                capo=args.capo,low_fret=args.low_fret,max_fret=args.max_fret,
+                expected_packager_sha256=args.packager_sha256,wwise=args.wwise,
+                bridge_path=args.bridge,timeout_seconds=args.timeout)
+            print(path)
+            if json.loads(path.read_text(encoding="utf-8"))["status"]!="PASS":
+                raise SystemExit(1)
+            return
+        preview=preview_project(args.project,source_role=ArrangementRole(args.source_role),
+                                mode=args.mode,capo=args.capo,
+                                low_fret=args.low_fret,max_fret=args.max_fret)
+        if preview.draft.blocker:
+            raise SystemExit(f"Adaptive candidate unavailable: {preview.draft.blocker}")
+        print(build_adaptive_psarc(preview,args.project,output_root=args.output,
+              packager=args.packager,expected_packager_sha256=args.packager_sha256,
+              wwise=args.wwise,bridge_path=args.bridge,timeout_seconds=args.timeout))
         return
     if args.command == "launch-dlcbuilder":
         print(launch_dlcbuilder(args.project, executable=args.executable, dlcbuilder_project=args.dlcbuilder_project))
