@@ -11,11 +11,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .fretboard import E_STANDARD, FretPosition, candidate_positions
 
-Quality = Literal["major", "minor", "power"]
+Quality = Literal["major", "minor", "power", "dominant7", "major7", "minor7"]
 BassMode = Literal["roots", "root_fifth_octave"]
 
 _GUITAR = (40, 45, 50, 55, 59, 64)
-_INTERVALS = {"major": {0, 4, 7}, "minor": {0, 3, 7}, "power": {0, 7}}
+_INTERVALS = {"major": {0, 4, 7}, "minor": {0, 3, 7}, "power": {0, 7},
+              "dominant7": {0,4,7,10}, "major7": {0,4,7,11}, "minor7": {0,3,7,10}}
 # Shape root, quality, frets (negative = muted). Original standard chord forms.
 _OPEN = (
     (0, "major", (-1, 3, 2, 0, 1, 0)),
