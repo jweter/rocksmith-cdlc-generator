@@ -44,3 +44,17 @@ def test_blocked_or_empty_rejected():
     for d in (AdaptiveDraft(timeline_id="fixture"),AdaptiveDraft(timeline_id="fixture",blocker="bad")):
         with pytest.raises(ValueError):
             candidate_midi(d)
+
+
+def test_custom_library_root_protected(tmp_path,monkeypatch):
+    from rocksmith_cdlc_generator.install_write_guard import GameInstallWriteError
+    monkeypatch.delenv("ROCKSMITH_INSTALL_DIR",raising=False)
+    library=tmp_path/"CustomMusicInstall"
+    library.mkdir()
+    d=AdaptiveDraft(timeline_id="fixture",bass=(BassEvent(start_seconds=0.0,end_seconds=0.5,
+        midi=40,string=0,fret=12,source_id="a"),))
+    for path in (library,library/"dlc"):
+        with pytest.raises(GameInstallWriteError):
+            stage_candidate_midi(d,output_root=path,protected_root=tmp_path/"project",library_root=library)
+    assert not list(library.iterdir())
+    assert stage_candidate_midi(d,output_root=tmp_path/"out",protected_root=tmp_path/"project",library_root=library).is_file()

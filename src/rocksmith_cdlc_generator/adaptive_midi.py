@@ -1,4 +1,4 @@
-﻿"""Private Standard MIDI handoff for adaptive learning arrangements.
+"""Private Standard MIDI handoff for adaptive learning arrangements.
 
 Use a fixed transport tempo to preserve recording-clock seconds, not to
 claim the song is 120 BPM. A DAW may import the MIDI for instrument rendering;
@@ -67,9 +67,11 @@ def candidate_midi(draft: AdaptiveDraft) -> mido.MidiFile:
 
 
 def stage_candidate_midi(draft: AdaptiveDraft, *, output_root: Path,
-                         protected_root: Path) -> Path:
+                         protected_root: Path, library_root: Path | None = None) -> Path:
     """Create a separate DAW candidate and hash-bound local receipt."""
     assert_not_in_game_install(output_root)
+    if library_root is not None:
+        assert_not_in_game_install(output_root, protected_roots=(library_root,))
     output=output_root.expanduser().resolve()
     protected=protected_root.expanduser().resolve()
     if output==protected or output.is_relative_to(protected) or protected.is_relative_to(output):
@@ -78,6 +80,8 @@ def stage_candidate_midi(draft: AdaptiveDraft, *, output_root: Path,
     output.mkdir(parents=True,exist_ok=True)
     folder=Path(mkdtemp(prefix="adaptive-midi-",dir=output))
     assert_not_in_game_install(folder)
+    if library_root is not None:
+        assert_not_in_game_install(folder, protected_roots=(library_root,))
     path=folder/"candidate.mid"
     midi.save(path)
     receipt={"schema_version":1,"candidate_only":True,"timeline_id":draft.timeline_id,

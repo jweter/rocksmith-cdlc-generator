@@ -16,6 +16,7 @@ class AdaptivePreviewWindow(tk.Toplevel):
         super().__init__(parent)
         self.project=project
         self.last_preview=None
+        self.last_preview_library_root=None
         self.audition_stop=Event()
         self.audition_results=Queue()
         self.export_results=Queue()
@@ -103,13 +104,13 @@ class AdaptivePreviewWindow(tk.Toplevel):
 
     def _generate(self):
         self.last_preview=None
+        self.last_preview_library_root=None
         self.midi_button.configure(state="disabled")
         self.export_button.configure(state="disabled")
         self.prepare_button.configure(state="disabled")
         self.backing_check.configure(state="disabled")
         self.backing.set(False)
         self.audition_button.configure(state="disabled")
-        self.midi_button.configure(state="disabled")
         self.generate_button.configure(state="disabled")
         self.status.set("Generating review-required candidate...")
         self.tree.delete(*self.tree.get_children())
@@ -129,7 +130,7 @@ class AdaptivePreviewWindow(tk.Toplevel):
                 else:
                     result=preview_project(self.project,source_role=role,mode=mode,
                                            capo=capo,low_fret=low,max_fret=high)
-                self.results.put(result)
+                self.results.put((result, library[1] if library else None))
             except Exception as exc:
                 self.results.put(type(exc).__name__)
         Thread(target=worker,daemon=True).start()
@@ -145,6 +146,7 @@ class AdaptivePreviewWindow(tk.Toplevel):
         if isinstance(result,str):
             self.status.set(f"Preview failed: {result}. Original song unchanged.")
             return
+        result, preview_library_root = result
         if result.draft.blocker:
             self.status.set(f"Blocked: {result.draft.blocker}. No candidate generated. "+ " ".join(result.notices))
             return
@@ -152,6 +154,7 @@ class AdaptivePreviewWindow(tk.Toplevel):
                         f"{result.candidate_event_count} candidate events. "
                         "Showing up to 200 events. Candidate only; no PSARC. "+ " ".join(result.notices))
         self.last_preview=result
+        self.last_preview_library_root=preview_library_root
         self.midi_button.configure(state="normal")
         if result.source_kind=="reviewed_project":
             self.backing_check.configure(state="normal")
@@ -220,7 +223,8 @@ class AdaptivePreviewWindow(tk.Toplevel):
         try:
             from .adaptive_midi import stage_candidate_midi
             # This is the last generated immutable candidate, not a live source edit.
-            path=stage_candidate_midi(preview.draft,output_root=Path(folder),protected_root=self.project)
+            path=stage_candidate_midi(preview.draft,output_root=Path(folder),protected_root=self.project,
+                                      library_root=self.last_preview_library_root)
         except (ValueError,OSError) as exc:
             self.audition_status.set(f"MIDI not saved: {exc}")
             return
