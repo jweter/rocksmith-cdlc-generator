@@ -168,6 +168,9 @@ def build_adaptive_psarc(preview: CandidatePreview, project_dir: Path, *,
         raise ValueError("package or staged inputs changed during verification")
     require_configured_arrangements_ready(project)
     require_current_candidate(preview,project)
+    from .timing_review import authoritative_tempo_map_path
+    if not preview.tempo_map_sha256 or sha256_file(authoritative_tempo_map_path(project))!=preview.tempo_map_sha256:
+        raise ValueError("candidate beat map changed during packaging")
     # Source timing remains authoritative. Read-back confirms the bytes we
     # built, not actual game rendering or full-song educational quality.
     result={"schema_version":1,"status":"PASS","variant_id":receipt["variant_id"],
@@ -182,6 +185,7 @@ def build_adaptive_psarc(preview: CandidatePreview, project_dir: Path, *,
 
 def build_adaptive_suite(project_dir: Path, *,output_root: Path,packager: Path,
                          expected_packager_sha256: str,source_role: str="rhythm",
+                         capo: int | None=None,low_fret: int=0,max_fret: int=7,
                          wwise: Path | None=None,bridge_path: Path | None=None,
                          timeout_seconds: int=3600) -> Path:
     """Unattended four-edition package/read-back run; never claim gameplay."""
@@ -198,7 +202,9 @@ def build_adaptive_suite(project_dir: Path, *,output_root: Path,packager: Path,
     results=[]
     for mode in ("Cowboy chords","CAGED rhythm","Bass roots","Bass chord tones"):
         try:
-            preview=preview_project(project,source_role=ArrangementRole(source_role),mode=mode)
+            preview=preview_project(project,source_role=ArrangementRole(source_role),mode=mode,
+                                    capo=capo if mode=="Cowboy chords" else None,
+                                    low_fret=low_fret,max_fret=max_fret)
             if preview.draft.blocker:
                 raise ValueError(preview.draft.blocker)
             receipt=build_adaptive_psarc(preview,project,output_root=suite,

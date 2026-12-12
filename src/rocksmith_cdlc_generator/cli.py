@@ -494,6 +494,7 @@ def main() -> None:
         if args.suite:
             path=build_adaptive_suite(args.project,output_root=args.output,
                 source_role=args.source_role,packager=args.packager,
+                capo=args.capo,low_fret=args.low_fret,max_fret=args.max_fret,
                 expected_packager_sha256=args.packager_sha256,wwise=args.wwise,
                 bridge_path=args.bridge,timeout_seconds=args.timeout)
             print(path)

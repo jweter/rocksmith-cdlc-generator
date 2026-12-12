@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 from types import SimpleNamespace
 import json
 import shutil
@@ -158,7 +158,9 @@ def test_pin_mismatch_never_launches(tmp_path,monkeypatch):
 def test_suite_isolated_four_editions_and_failure_report(tmp_path,monkeypatch):
     from rocksmith_cdlc_generator import adaptive_preview
     seen=[]
-    def preview(project,*,source_role,mode):
+    def preview(project,*,source_role,mode,capo,low_fret,max_fret):
+        assert (low_fret,max_fret)==(5,12)
+        assert capo==(2 if mode=="Cowboy chords" else None)
         return SimpleNamespace(mode=mode,draft=SimpleNamespace(blocker=None))
     def build_variant(candidate,project,*,output_root,**kwargs):
         seen.append(candidate.mode)
@@ -172,7 +174,8 @@ def test_suite_isolated_four_editions_and_failure_report(tmp_path,monkeypatch):
     monkeypatch.setattr(adaptive_preview,"preview_project",preview)
     monkeypatch.setattr(m,"build_adaptive_psarc",build_variant)
     result=m.build_adaptive_suite(tmp_path/"project",output_root=tmp_path/"out",
-        packager=tmp_path/"pack.exe",expected_packager_sha256="b"*64)
+        packager=tmp_path/"pack.exe",expected_packager_sha256="b"*64,
+        capo=2,low_fret=5,max_fret=12)
     report=json.loads(result.read_text())
     assert seen==["Cowboy chords","CAGED rhythm","Bass roots","Bass chord tones"]
     assert report["status"]=="FAIL" and report["package_readback_pass_count"]==3
@@ -181,3 +184,13 @@ def test_suite_isolated_four_editions_and_failure_report(tmp_path,monkeypatch):
     args=build_parser().parse_args(["build-adaptive-psarc","project","--suite","--output","out",
         "--packager","pack.exe","--packager-sha256","a"*64])
     assert args.suite and args.mode is None
+
+def test_beat_map_change_during_build_rejects_receipt(tmp_path,monkeypatch):
+    fixture=ready(tmp_path,monkeypatch)
+    def change(chart):
+        (fixture[1]/"tempo.json").write_text("updated tempo revision")
+        return chart
+    mock_package(monkeypatch,change=change)
+    with pytest.raises(ValueError,match="beat map changed"):
+        build(tmp_path,fixture)
+    assert not list((tmp_path/"private").rglob("adaptive_package_receipt.json"))
