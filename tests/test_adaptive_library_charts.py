@@ -72,3 +72,20 @@ def test_private_bridge_boundary(tmp_path,monkeypatch):
     monkeypatch.setattr(m.subprocess,"run",lambda *a,**k:SimpleNamespace(stdout=json.dumps({"chartXmlPaths":[str(outside)]})))
     with pytest.raises(PsarcImportError):
         m._read_private_charts(candidate,workspace_root=workspace,rocksmith_root=live)
+
+
+def test_sparse_template_uses_native_muted_default(tmp_path):
+    c=parse(tmp_path,xml().replace('fret0="-1" ',''))
+    assert [n.string for n in c.chords[0].members]==[1,2,3,4,5]
+
+
+def test_zero_length_initial_phrase_has_no_events(tmp_path):
+    s=xml().replace("<levels>",'<phrases><phrase maxDifficulty="0"/><phrase maxDifficulty="2"/></phrases><phraseIterations><phraseIteration time="0" phraseId="0"/><phraseIteration time="0" phraseId="1"/></phraseIterations><levels>').replace("</levels>",'<level difficulty="2"><notes><note time="2.1" string="5" fret="4"/></notes></level></levels>')
+    c=parse(tmp_path,s)
+    assert not c.chords and len(c.notes)==1 and c.notes[0].time==2.1
+
+
+def test_ambiguous_duplicate_phrase_boundary_rejected(tmp_path):
+    s=xml().replace("<levels>",'<phrases><phrase maxDifficulty="0"/><phrase maxDifficulty="2"/></phrases><phraseIterations><phraseIteration time="0" phraseId="0"/><phraseIteration time="1" phraseId="1"/><phraseIteration time="1" phraseId="0"/></phraseIterations><levels>').replace("</levels>",'<level difficulty="2"/></levels>')
+    with pytest.raises(PsarcImportError,match="zero-length"):
+        parse(tmp_path,s)

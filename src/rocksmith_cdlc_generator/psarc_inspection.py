@@ -59,13 +59,32 @@ def default_bridge_path() -> Path:
     ).resolve()
 
 
+def _dotnet_executable() -> str | None:
+    # An explicit side-by-side SDK/runtime does not modify the machine PATH.
+    configured = os.environ.get("ROCKSMITH_DOTNET")
+    if configured:
+        path = Path(configured).expanduser()
+        return str(path.resolve()) if path.is_absolute() and path.is_file() else None
+    return shutil.which("dotnet")
+
+
+def _dotnet_10_available(dotnet: str) -> bool:
+    try:
+        result = subprocess.run([dotnet, "--list-runtimes"], check=True,
+                                capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return any(line.startswith("Microsoft.NETCore.App 10.") for line in result.stdout.splitlines())
+
+
 def bridge_available(bridge_path: Path | None = None) -> bool:
     bridge = bridge_path.resolve() if bridge_path is not None else default_bridge_path()
     if not bridge.is_file():
         return False
     if bridge.suffix.lower() != ".dll":
         return True
-    return shutil.which("dotnet") is not None
+    dotnet = _dotnet_executable()
+    return dotnet is not None and _dotnet_10_available(dotnet)
 
 
 def _inspect_command(bridge_path: Path, psarc_path: Path) -> list[str]:
@@ -75,10 +94,10 @@ def _inspect_command(bridge_path: Path, psarc_path: Path) -> list[str]:
             "or set ROCKSMITH_PSARC_BRIDGE."
         )
     if bridge_path.suffix.lower() == ".dll":
-        dotnet = shutil.which("dotnet")
-        if dotnet is None:
+        dotnet = _dotnet_executable()
+        if dotnet is None or not _dotnet_10_available(dotnet):
             raise PsarcInspectionUnavailable(
-                "PSARC content inspection requires .NET 10; dotnet was not found on PATH."
+                "PSARC content inspection requires .NET 10. Configure ROCKSMITH_DOTNET or use a .NET 10 runtime on PATH."
             )
         return [dotnet, str(bridge_path), "inspect", str(psarc_path)]
     return [str(bridge_path), "inspect", str(psarc_path)]

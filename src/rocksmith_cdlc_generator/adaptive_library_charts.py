@@ -89,7 +89,7 @@ def _selected_events(root: ET.Element) -> tuple[list[ET.Element], str]:
     if not phrases or not iterations:
         raise ValueError("multiple levels without explicit phrase difficulty map")
     starts = [_time(i.attrib["time"]) for i in iterations]
-    if any(b <= a for a,b in zip(starts,starts[1:])):
+    if any(b < a for a,b in zip(starts,starts[1:])):
         raise ValueError("unordered phrase iterations")
     result = []
     for i, iteration in enumerate(iterations):
@@ -101,6 +101,12 @@ def _selected_events(root: ET.Element) -> tuple[list[ET.Element], str]:
             raise ValueError("missing phrase maximum level")
         start = starts[i]
         end = starts[i+1] if i+1 < len(starts) else float("inf")
+        # A zero-length opening phrase can precede the first playable phrase
+        # at the same timestamp. Its half-open interval contains no events.
+        if start==end:
+            if i!=0 or difficulty!=0:
+                raise ValueError("ambiguous zero-length phrase iteration")
+            continue
         result.extend(e for e in events(levels[difficulty])
                       if start <= _time(e.attrib["time"]) < end)
     if any(_time(e.attrib["time"]) < starts[0] for level in levels.values() for e in events(level)):
@@ -154,7 +160,7 @@ def parse_library_chart(xml_path: Path, *, package_sha256: str) -> LibraryChart:
             sustain = _optional_sustain(e)
             # Existing audited exporter: template frets absolute, child
             # note frets capo-relative. Do not apply the capo twice.
-            template = tuple(int(templates[idx].attrib[f"fret{i}"]) for i in range(len(pitches)))
+            template = tuple(int(templates[idx].get(f"fret{i}","-1")) for i in range(len(pitches)))
             if any(f < -1 for f in template):
                 raise ValueError("invalid chord template fret")
             children = {}

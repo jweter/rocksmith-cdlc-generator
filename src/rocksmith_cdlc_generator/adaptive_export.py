@@ -53,7 +53,11 @@ def render_adaptive_xml(preview: CandidatePreview, manifest: ProjectManifest, te
         raise ValueError("mixed instrument candidate is not one arrangement")
     duration=manifest.source_metadata.duration_seconds
     beats=[b.time for b in tempo.beats]
-    if len(beats)<2 or any(not isfinite(t) or not 0<=t<=duration for t in beats):
+    # Native packages may include a trailing beat beyond songLength;
+    # playable events still must be bounded by the recording duration.
+    if (len(beats)<2 or not isfinite(duration) or duration<=0
+            or any(not isfinite(t) or t<0 for t in beats)
+            or (preview.source_kind!="native_library" and any(t>duration for t in beats))):
         raise ValueError("invalid source beat map")
     if any(round(a,3)>=round(b,3) for a,b in zip(beats,beats[1:])):
         raise ValueError("beat map collapses at XML precision")

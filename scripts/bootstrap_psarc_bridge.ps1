@@ -1,4 +1,6 @@
 $ErrorActionPreference = "Stop"
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = "false"
 
 $UpstreamRepo = "https://github.com/iminashi/Rocksmith2014.NET.git"
 $UpstreamCommit = "b87c9a3afd31c40ade9685a9244e718e7581c0cb"
@@ -35,11 +37,20 @@ function Invoke-GitWithRetry {
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     throw "Git is required to bootstrap the PSARC bridge."
 }
-if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+if ($env:ROCKSMITH_DOTNET) {
+    if (-not [IO.Path]::IsPathRooted($env:ROCKSMITH_DOTNET) -or -not (Test-Path $env:ROCKSMITH_DOTNET -PathType Leaf)) {
+        throw "ROCKSMITH_DOTNET must point to an existing absolute dotnet executable."
+    }
+    $Dotnet = (Resolve-Path $env:ROCKSMITH_DOTNET).Path
+} else {
+    $Dotnet = (Get-Command dotnet -ErrorAction SilentlyContinue).Source
+}
+if (-not $Dotnet) {
     throw ".NET 10 SDK is required to build the PSARC bridge. Install it, then rerun this script."
 }
 
-$dotnetVersion = (& dotnet --version).Trim()
+$dotnetVersion = (& $Dotnet --version).Trim()
+if ($LASTEXITCODE -ne 0) { throw "Could not query .NET SDK version." }
 $major = [int]($dotnetVersion.Split('.')[0])
 if ($major -lt 10) {
     throw ".NET 10 SDK is required; found $dotnetVersion."
@@ -63,7 +74,7 @@ git -C $UpstreamPath checkout --detach $UpstreamCommit
 if ($LASTEXITCODE -ne 0) { throw "Failed to checkout pinned Rocksmith2014.NET commit $UpstreamCommit." }
 
 Write-Host "Building minimal PSARC/SNG conversion bridge..."
-dotnet build $BridgeProject -c Release
+& $Dotnet build $BridgeProject -c Release
 if ($LASTEXITCODE -ne 0) {
     throw "PSARC bridge build failed. See dotnet build output above."
 }

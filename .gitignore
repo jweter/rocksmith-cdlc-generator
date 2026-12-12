@@ -36,3 +36,7 @@ secrets/
 
 # Private Product Reality source evidence
 private/product-reality-inbox/
+
+# Local compiled PSARC bridge outputs
+/tools/psarc_bridge/bin/
+/tools/psarc_bridge/obj/

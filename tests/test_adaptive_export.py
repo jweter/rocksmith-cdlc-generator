@@ -110,3 +110,11 @@ def test_project_dlcbuilder_variant_ids_and_asset_binding(tmp_path,monkeypatch):
     monkeypatch.setattr(reviewed_export_events,"reviewed_export_arrangement",lambda *args:changed)
     with pytest.raises(ValueError,match="source changed"):
         prepare_adaptive_dlcbuilder(p,project,output_root=tmp_path/"out")
+
+
+@pytest.mark.parametrize("mode",["Cowboy chords","CAGED rhythm","Bass roots","Bass chord tones"])
+def test_adaptive_export_does_not_invent_unqualified_anchors(tmp_path,mode):
+    p=library_preview(parse(tmp_path,xml()),mode=mode)
+    _,root,_=render_adaptive_xml(p,_manifest(tmp_path/"project"),_tempo())
+    anchors=root.find("levels/level/anchors")
+    assert anchors is not None and anchors.get("count")=="0" and len(anchors)==0

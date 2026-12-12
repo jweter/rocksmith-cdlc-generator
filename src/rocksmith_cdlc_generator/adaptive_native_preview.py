@@ -75,7 +75,7 @@ def library_preview(chart: LibraryChart, *, mode: str, capo: int | None=None,
             return blocked("AMBIGUOUS_SIMULTANEOUS_LIBRARY_CHORDS")
         start=chord.time
         next_attack=bisect_right(attacks,start)
-        next_boundary=bisect_right(points,start)
+        next_boundary=bisect_right(points,start+1e-9)
         if chord.sustain is not None and chord.sustain>0:
             end=start+chord.sustain
         else:
@@ -143,7 +143,7 @@ def _mixed_guitar_preview(chart, *,capo,low_fret,max_fret):
             if end>boundary+1e-9:
                 return blocked("MIXED_OVERLAPPING_RIFF")
         else:
-            i=bisect_right(points,n.time)
+            i=bisect_right(points,n.time+1e-9)
             if i==len(points):
                 return blocked("NO_PRACTICE_DURATION_AVAILABLE")
             end=min(boundary,points[i])
@@ -200,7 +200,7 @@ def _native_single_notes(chart, identity, mode, low_fret, max_fret):
             if next_attack is not None and end>next_attack+1e-9:
                 return blocked("OVERLAPPING_NATIVE_NOTES")
         else:
-            boundary=bisect_right(points,n.time)
+            boundary=bisect_right(points,n.time+1e-9)
             if boundary==len(points):
                 return blocked("NO_PRACTICE_DURATION_AVAILABLE")
             end=points[boundary]

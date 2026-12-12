@@ -58,3 +58,15 @@ def test_native_exact_single_note_chart(tmp_path,role,mode,tuning,midi):
     if role=="bass":
         assert p.draft.bass_tuning_midi==tuning
     assert any("generated short practice" in notice for notice in p.notices)
+
+
+def test_roundoff_at_halfbeat_does_not_create_micro_phrase(tmp_path):
+    chart=parse(tmp_path,xml())
+    chord=chart.chords[0].model_copy(update={
+        "time":0.3,"sustain":None,
+        "members":tuple(n.model_copy(update={"time":0.3}) for n in chart.chords[0].members)})
+    chart=chart.model_copy(update={"chords":(chord,),"beat_times":(0.1,0.5,0.9,1.3)})
+    p=m.library_preview(chart,mode="Bass chord tones")
+    assert not p.draft.blocker
+    assert p.draft.bass[0].start_seconds==0.3
+    assert p.draft.bass[-1].end_seconds==0.5
