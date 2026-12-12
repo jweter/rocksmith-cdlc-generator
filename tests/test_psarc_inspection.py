@@ -102,3 +102,24 @@ def test_inspect_psarc_content_rejects_invalid_bridge_json(tmp_path, monkeypatch
 
     with pytest.raises(PsarcContentError, match="invalid inspection JSON"):
         inspect_psarc_content(psarc, bridge_path=bridge)
+
+def test_explicit_dotnet_runtime_override_and_qualification(tmp_path,monkeypatch):
+    from rocksmith_cdlc_generator import psarc_inspection as m
+    bridge=tmp_path/"bridge.dll";bridge.write_bytes(b"fixture")
+    host=tmp_path/"dotnet.exe";host.write_bytes(b"fixture")
+    monkeypatch.setenv("ROCKSMITH_DOTNET",str(host))
+    seen=[]
+    def run(command,**kwargs):
+        seen.append(command)
+        return SimpleNamespace(stdout="Microsoft.NETCore.App 10.0.5 [private]\n")
+    monkeypatch.setattr(m.subprocess,"run",run)
+    assert m.bridge_available(bridge)
+    assert m._inspect_command(bridge,tmp_path/"song.psarc")[0]==str(host.resolve())
+    assert all(c==[str(host.resolve()),"--list-runtimes"] for c in seen)
+    monkeypatch.setattr(m.subprocess,"run",lambda *a,**k:
+        SimpleNamespace(stdout="Microsoft.NETCore.App 8.0.28 [system]\n"))
+    assert not m.bridge_available(bridge)
+    with pytest.raises(m.PsarcInspectionUnavailable,match=".NET 10"):
+        m._inspect_command(bridge,tmp_path/"song.psarc")
+    monkeypatch.setenv("ROCKSMITH_DOTNET","relative.exe")
+    assert not m.bridge_available(bridge)
