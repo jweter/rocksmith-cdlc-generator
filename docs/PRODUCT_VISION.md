@@ -185,3 +185,7 @@ Supporting metrics include:
 - for multi-source projects, number of disagreement regions resolved automatically versus requiring human review and whether reconciliation measurably reduces correction time.
 
 The finished application should make authoring a high-quality three-arrangement CDLC dramatically easier than assembling the same result manually across disconnected tools.
+
+## Adaptive arrangements — one library, many ways to learn (owner-approved 2026-12-12)
+
+Beyond faithful Bass, Lead and Rhythm, the user should be able to select a Guitar Pro/structured-score project or a lawful existing Rocksmith song and generate a separate, playable learning or acoustic edition. Guitar modes include Cowboy Chords, acoustic rhythm, CAGED rhythm/lead, triads, arpeggios and fingerstyle. Bass modes include roots, root–fifth–octave, chord tones, connected fretboard positions, groove and walking bass. Offer independent style and difficulty, explain capo/tuning and material simplifications, preserve the original sounding key by default, and inherit the validated shared timing model. Uncertain harmony is review-required; original files remain untouched. This is intentional musical adaptation, not Dynamic Difficulty or a claim of transcription fidelity. The [adaptive arrangement engine design](adaptive-arrangement-engine.md) defines implementation and acceptance.
