@@ -846,3 +846,12 @@ corpus_snapshot_integrity:
   tracking_issue: 693
   state: "candidate implementation; independent CI and private real-song acceptance pending"
   scope: "Bind sanitized hashes to compared note bytes; refuse output aliases of source notes; synthetic regression coverage only."
+
+
+# Owner-approved additional capability; not a completed product milestone.
+adaptive_arrangement_learning:
+  approved_at: "2026-12-12"
+  design: "docs/adaptive-arrangement-engine.md"
+  scope: "Six-string guitar and four-string bass learning/acoustic editions"
+  state: "AR-01 candidate implementation proposed; exact-head CI, integration and Product Reality remain unverified"
+  next: "AR-02 explicit harmony extraction from structured reviewed source after AR-01 review; retain existing Product Reality priority"
