@@ -1,6 +1,6 @@
 schema_version: 1
 project: rocksmith-cdlc-generator
-updated_at: "2026-12-04"  # slice 45 receipt reconciled (canonical_slice_45_reconciliation)
+updated_at: "2026-12-12"  # corpus snapshot integrity follow-up
 status_source: "Verified repository state plus PROJECT_PLAN.md. This is a continuity cache; live GitHub state, code, CI, and the canonical roadmap outrank it."
 
 product:
@@ -841,3 +841,8 @@ canonical_slice_45_reconciliation:
   receipt_after_change: "38 original-head/merge/acceptance-SHA256 bound completed items (up from 37); inert for slice 45 until the issue checkbox is checked"
   authoritative_next_slice: "45 (unchanged -- the receipt is in place but not yet credited; becomes 48 once the issue #796 checkbox for item 45 is checked, since 46 stays BLOCKED on its own external-evidence gate and 47 is already receipted)"
   not_done: "Did not check the issue #796 checkbox for item 45 (see blocked_step). Slice 46 already has its own open PR (#840, 'later landmark drift sentinel') with fresh exact-head CI green but not yet merged -- this reconciliation does not touch it or its receipt; a future session should bind that receipt only after independent confirmation of a real merge, following this same pattern, and should separately confirm whether PRIVATE_77_SECOND_LANDMARK_AVAILABLE evidence exists before treating 46 as unblocked. Did not re-verify whether PR #839's merged code still satisfies the exact current wording of slice 45 beyond the hash binding itself -- the unchanged queue_fingerprint proves the wording did not move, so this is pure receipt bookkeeping, not a reopened Product Reality question. No model execution, audio/media, or production musical-correctness logic was touched by this reconciliation."
+
+corpus_snapshot_integrity:
+  tracking_issue: 693
+  state: "candidate implementation; independent CI and private real-song acceptance pending"
+  scope: "Bind sanitized hashes to compared note bytes; refuse output aliases of source notes; synthetic regression coverage only."
