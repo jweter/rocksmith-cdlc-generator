@@ -62,6 +62,8 @@ class AdaptivePreviewWindow(tk.Toplevel):
         self.prepare_button=ttk.Button(controls,text="Prepare DLC Builder files",
                                       command=self._prepare_dlc,state="disabled")
         self.prepare_button.grid(row=10,column=1,sticky="w",padx=4)
+        self.midi_button=ttk.Button(controls,text="Save MIDI for DAW",command=self._save_midi,state="disabled")
+        self.midi_button.grid(row=10,column=0,sticky="w",padx=4)
         self.audition_status=tk.StringVar(value="")
         ttk.Label(controls,textvariable=self.audition_status,wraplength=650).grid(
             row=8,column=0,columnspan=2,sticky="w")
@@ -101,11 +103,13 @@ class AdaptivePreviewWindow(tk.Toplevel):
 
     def _generate(self):
         self.last_preview=None
+        self.midi_button.configure(state="disabled")
         self.export_button.configure(state="disabled")
         self.prepare_button.configure(state="disabled")
         self.backing_check.configure(state="disabled")
         self.backing.set(False)
         self.audition_button.configure(state="disabled")
+        self.midi_button.configure(state="disabled")
         self.generate_button.configure(state="disabled")
         self.status.set("Generating review-required candidate...")
         self.tree.delete(*self.tree.get_children())
@@ -148,6 +152,7 @@ class AdaptivePreviewWindow(tk.Toplevel):
                         f"{result.candidate_event_count} candidate events. "
                         "Showing up to 200 events. Candidate only; no PSARC. "+ " ".join(result.notices))
         self.last_preview=result
+        self.midi_button.configure(state="normal")
         if result.source_kind=="reviewed_project":
             self.backing_check.configure(state="normal")
             self.export_button.configure(state="normal")
@@ -163,6 +168,7 @@ class AdaptivePreviewWindow(tk.Toplevel):
         backing=self.backing.get() and preview.source_kind=="reviewed_project"
         self.audition_stop.clear()
         self.audition_button.configure(state="disabled")
+        self.midi_button.configure(state="disabled")
         self.generate_button.configure(state="disabled")
         self.export_button.configure(state="disabled")
         self.prepare_button.configure(state="disabled")
@@ -198,10 +204,27 @@ class AdaptivePreviewWindow(tk.Toplevel):
         self.audition_status.set(f"Audition unavailable: {error}" if error else "Audition ended.")
         self.generate_button.configure(state="normal")
         self.audition_button.configure(state="normal" if self.last_preview else "disabled")
+        self.midi_button.configure(state="normal" if self.last_preview else "disabled")
         self.stop_button.configure(state="disabled")
         if self.last_preview and self.last_preview.source_kind=="reviewed_project":
             self.export_button.configure(state="normal")
             self.prepare_button.configure(state="normal")
+
+    def _save_midi(self):
+        preview=self.last_preview
+        if preview is None or preview.draft.blocker:
+            return
+        folder=filedialog.askdirectory(parent=self,title="Choose separate MIDI candidate output folder")
+        if not folder:
+            return
+        try:
+            from .adaptive_midi import stage_candidate_midi
+            # This is the last generated immutable candidate, not a live source edit.
+            path=stage_candidate_midi(preview.draft,output_root=Path(folder),protected_root=self.project)
+        except (ValueError,OSError) as exc:
+            self.audition_status.set(f"MIDI not saved: {exc}")
+            return
+        self.audition_status.set(f"DAW MIDI saved: {path}. Fixed 120 BPM transport; original seconds preserved.")
 
     def _save_xml(self):
         self._stage_output(prepare_dlc=False)
@@ -216,7 +239,7 @@ class AdaptivePreviewWindow(tk.Toplevel):
         folder=filedialog.askdirectory(parent=self,title="Choose separate candidate output folder")
         if not folder:
             return
-        for button in (self.export_button,self.prepare_button,self.generate_button,self.audition_button):
+        for button in (self.export_button,self.prepare_button,self.generate_button,self.audition_button,self.midi_button):
             button.configure(state="disabled")
         self.audition_status.set("Preparing separate adaptive files...")
         def worker():
@@ -236,7 +259,7 @@ class AdaptivePreviewWindow(tk.Toplevel):
         except Empty:
             self.after(100,self._poll_export)
             return
-        for button in (self.export_button,self.prepare_button,self.generate_button,self.audition_button):
+        for button in (self.export_button,self.prepare_button,self.generate_button,self.audition_button,self.midi_button):
             button.configure(state="normal")
         self.audition_status.set(f"Candidate files not saved: {error}" if error else
                                  f"Candidate files saved: {path}. Not a playable package.")
