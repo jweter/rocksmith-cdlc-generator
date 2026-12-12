@@ -209,6 +209,10 @@ class SongWorkspaceWindow(tk.Toplevel):
         )
         legend.pack(anchor="w", pady=(8, 0))
 
+    def _open_adaptive_preview(self) -> None:
+        from .adaptive_preview_ui import AdaptivePreviewWindow
+        AdaptivePreviewWindow(self, self.project)
+
     def _build_arrangements(self) -> None:
         intro = ttk.Label(
             self.arrangements_tab,
@@ -221,6 +225,8 @@ class SongWorkspaceWindow(tk.Toplevel):
             wraplength=1180,
         )
         intro.pack(anchor="w", pady=(0, 10))
+        ttk.Button(self.arrangements_tab, text="Adaptive arrangement preview",
+                   command=self._open_adaptive_preview).pack(anchor="w", pady=(0, 8))
         self.arrangement_tree = ttk.Treeview(
             self.arrangements_tab,
             columns=("configured", "track", "mapping", "draft", "validation", "issues", "xml"),

@@ -853,5 +853,5 @@ adaptive_arrangement_learning:
   approved_at: "2026-12-12"
   design: "docs/adaptive-arrangement-engine.md"
   scope: "Six-string guitar and four-string bass learning/acoustic editions"
-  state: "AR-01 #848, AR-02a #849 and AR-02b #850 merged; AR-02c cross-track candidate, CI and review pending"
-  next: "Complete AR-02 cross-track evidence and inversion-aware drafts; retain existing Product Reality priority"
+  state: "AR-01 #848 through AR-02c #851 merged; AR-02d/e and AR-03 through AR-10 bounded candidate batch, CI and review pending"
+  next: "Qualify source capo and composed-origin independence, integrate promoted beat grid and private chart intake, then AR-11/12; retain existing Product Reality priority"
