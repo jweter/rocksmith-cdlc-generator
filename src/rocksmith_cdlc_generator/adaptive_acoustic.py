@@ -5,8 +5,7 @@ import hashlib
 
 from .adaptive_arrangement import AdaptiveDraft, BassEvent, GuitarNoteEvent, HarmonySpan
 from .adaptive_guitar import GUITAR, INTERVALS, optimized_guitar_draft, valid_spans
-from .adaptive_groove import _grid_points, _segments
-from .beats import TempoMap
+from .adaptive_groove import BeatGrid, _grid_points, _segments
 from .fretboard import BassTuning, E_STANDARD
 
 
@@ -19,7 +18,7 @@ def _prepare(spans, timeline_id, grid, grid_timeline_id, subdivision):
 
 
 def fingerstyle_draft(spans: tuple[HarmonySpan,...], *, timeline_id: str,
-                      grid: TempoMap,grid_timeline_id: str,capo: int | None=None) -> AdaptiveDraft:
+                      grid: BeatGrid,grid_timeline_id: str,capo: int | None=None) -> AdaptiveDraft:
     """Alternating low/high string plucks; not a melody transcription."""
     try:
         intervals,digest=_prepare(spans,timeline_id,grid,grid_timeline_id,2)
@@ -43,15 +42,15 @@ def fingerstyle_draft(spans: tuple[HarmonySpan,...], *, timeline_id: str,
 
 
 def walking_bass_draft(spans: tuple[HarmonySpan,...], *,timeline_id: str,
-                       grid: TempoMap,grid_timeline_id: str,tuning: BassTuning=E_STANDARD,
-                       max_fret: int=7) -> AdaptiveDraft:
+                       grid: BeatGrid,grid_timeline_id: str,tuning: BassTuning=E_STANDARD,
+                       max_fret: int=7,low_fret: int=0) -> AdaptiveDraft:
     """Beat-by-beat chord-tone walk; no unsupported chromatic passing notes."""
     def blocked(reason):
         return AdaptiveDraft(timeline_id=timeline_id,blocker=reason)
     try:
         intervals,digest=_prepare(spans,timeline_id,grid,grid_timeline_id,1)
         tuning=BassTuning.model_validate(tuning.model_dump())
-        if type(max_fret) is not int or not 0<=max_fret<=24:
+        if type(max_fret) is not int or type(low_fret) is not int or not 0<=low_fret<=max_fret<=24:
             raise ValueError("invalid region")
     except (ValueError,AttributeError):
         return blocked("INVALID_GRID_OR_BASS_REGION")
@@ -62,7 +61,7 @@ def walking_bass_draft(spans: tuple[HarmonySpan,...], *,timeline_id: str,
         for i,(a,b) in enumerate(segments):
             target={s.lowest_pc} if i==0 else pcs
             row=tuple((p+f,st,f) for st,p in enumerate(tuning.open_midi)
-                      for f in range(max_fret+1) if p+f<=127 and (p+f)%12 in target)
+                      for f in range(low_fret,max_fret+1) if p+f<=127 and (p+f)%12 in target)
             if not row:
                 return blocked("WALKING_BASS_OUTSIDE_REGION")
             rows.append(row)

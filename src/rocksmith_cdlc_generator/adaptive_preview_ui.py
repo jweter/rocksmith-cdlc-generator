@@ -27,8 +27,8 @@ class AdaptivePreviewWindow(tk.Toplevel):
         controls.pack(fill="x")
         for i,(label,var,values) in enumerate((
             ("Style",self.mode,MODES),("Source role",self.source,("rhythm","lead")),
-            ("Output capo (cowboy)",self.capo,("Auto",*(str(i) for i in range(8)))),
-            ("Region (other styles)",self.region,("0-7","5-12","10-17","12-24")),
+            ("Output capo (cowboy/fingerstyle)",self.capo,("Auto",*(str(i) for i in range(8)))),
+            ("Region (CAGED/lead/bass)",self.region,("0-7","5-12","10-17","12-24")),
         )):
             ttk.Label(controls,text=label).grid(row=i,column=0,sticky="w",padx=4,pady=3)
             ttk.Combobox(controls,textvariable=var,values=values,state="readonly").grid(

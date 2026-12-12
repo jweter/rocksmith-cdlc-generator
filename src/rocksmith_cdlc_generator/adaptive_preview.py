@@ -7,6 +7,10 @@ from typing import Literal
 from pydantic import BaseModel,ConfigDict
 
 from .adaptive_arrangement import AdaptiveDraft,HarmonySpan
+from .adaptive_acoustic import fingerstyle_draft,walking_bass_draft
+from .adaptive_groove import beat_aware_draft
+from .adaptive_reviewed_grid import load_reviewed_grid_snapshot,verify_projection_clock
+from .reviewed_score_timing_authority import ReviewedScoreTimingAuthority
 from .adaptive_bass import optimized_bass_draft
 from .adaptive_caged import caged_rhythm_draft
 from .adaptive_guitar import optimized_guitar_draft
@@ -15,8 +19,9 @@ from .adaptive_lead import chord_tone_exercise,remap_lead_melody
 from .reviewed_export_events import ReviewedExportArrangement,reviewed_export_arrangement
 from .score_source import ArrangementRole
 
+GRID_MODES=("Cowboy beat strum","Bass beat roots","Fingerstyle","Walking bass")
 MODES=("Cowboy chords","CAGED rhythm","Bass roots","Bass chord tones",
-       "Exact lead melody","Chord-tone exercise")
+       "Exact lead melody","Chord-tone exercise",*GRID_MODES)
 
 
 class CandidatePreview(BaseModel):
@@ -32,12 +37,20 @@ class CandidatePreview(BaseModel):
 
 
 def preview_arrangement(arrangement: ReviewedExportArrangement, *,mode: str,
-                        capo: int | None=None,low_fret: int=0,max_fret: int=7) -> CandidatePreview:
+                        capo: int | None=None,low_fret: int=0,max_fret: int=7,
+                        authority: ReviewedScoreTimingAuthority | None=None) -> CandidatePreview:
     def result(draft):
         return CandidatePreview(mode=mode,source_role=arrangement.role.value,
                                 original_note_count=len(arrangement.notes),draft=draft)
     if mode not in MODES:
         return result(AdaptiveDraft(timeline_id="",blocker="UNSUPPORTED_PREVIEW_MODE"))
+    if mode in GRID_MODES:
+        if authority is None:
+            return result(AdaptiveDraft(timeline_id="",blocker="PROMOTED_GRID_REQUIRED"))
+        try:
+            grid_id=verify_projection_clock(arrangement,authority)
+        except ValueError:
+            return result(AdaptiveDraft(timeline_id="",blocker="REVIEWED_GRID_MISMATCH"))
     if mode=="Exact lead melody":
         return result(remap_lead_melody(arrangement,low_fret=low_fret,max_fret=max_fret))
     analysis=analyze_reviewed_harmony(arrangement)
@@ -49,7 +62,18 @@ def preview_arrangement(arrangement: ReviewedExportArrangement, *,mode: str,
                             root_pc=f.root_pc,quality=f.quality,bass_pc=f.lowest_pc,
                             source_id=f.source_id) for f in analysis.findings)
     kwargs=dict(timeline_id=analysis.timeline_id)
-    if mode=="Cowboy chords":
+    if mode in GRID_MODES:
+        kwargs=dict(timeline_id=grid_id,grid=authority.timing_map,grid_timeline_id=grid_id)
+        if mode=="Cowboy beat strum":
+            draft=beat_aware_draft(spans,instrument="guitar",capo=capo,**kwargs)
+        elif mode=="Fingerstyle":
+            draft=fingerstyle_draft(spans,capo=capo,**kwargs)
+        elif mode=="Bass beat roots":
+            draft=beat_aware_draft(spans,instrument="bass",bass_mode="roots",
+                                  low_fret=low_fret,max_fret=max_fret,**kwargs)
+        else:
+            draft=walking_bass_draft(spans,low_fret=low_fret,max_fret=max_fret,**kwargs)
+    elif mode=="Cowboy chords":
         draft=optimized_guitar_draft(spans,capo=capo,**kwargs)
     elif mode=="CAGED rhythm":
         draft=caged_rhythm_draft(spans,low_fret=low_fret,max_fret=max_fret,**kwargs)
@@ -63,12 +87,17 @@ def preview_arrangement(arrangement: ReviewedExportArrangement, *,mode: str,
 
 def preview_project(project: Path,*,source_role: ArrangementRole,mode: str,
                     capo: int | None=None,low_fret: int=0,max_fret: int=7) -> CandidatePreview:
+    authority=None
     try:
-        source=reviewed_export_arrangement(project,source_role)
+        if mode in GRID_MODES:
+            source,authority=load_reviewed_grid_snapshot(project,source_role)
+        else:
+            source=reviewed_export_arrangement(project,source_role)
     except (ValueError,OSError):
         return CandidatePreview(mode=mode,source_role=source_role.value,original_note_count=0,
-                                draft=AdaptiveDraft(timeline_id="",blocker="REVIEWED_SOURCE_UNAVAILABLE"))
-    return preview_arrangement(source,mode=mode,capo=capo,low_fret=low_fret,max_fret=max_fret)
+                                draft=AdaptiveDraft(timeline_id="",blocker="REVIEWED_GRID_UNAVAILABLE" if mode in GRID_MODES else "REVIEWED_SOURCE_UNAVAILABLE"))
+    return preview_arrangement(source,mode=mode,capo=capo,low_fret=low_fret,max_fret=max_fret,
+                               authority=authority)
 
 
 def preview_rows(preview: CandidatePreview,*,limit: int=200) -> tuple[tuple[str,...],...]:
@@ -81,5 +110,6 @@ def preview_rows(preview: CandidatePreview,*,limit: int=200) -> tuple[tuple[str,
                      f"Capo {e.voicing.capo}"))
     for e in (preview.draft.guitar_notes or preview.draft.bass)[:limit]:
         rows.append((f"{e.start_seconds:.3f}",f"{e.end_seconds:.3f}",f"MIDI {e.midi}",
-                     f"String {e.string+1}, fret {e.fret}",""))
+                     f"String {e.string+1}, fret {e.fret}",
+                     f"Capo {preview.draft.guitar_capo}" if preview.draft.guitar_notes else ""))
     return tuple(rows[:limit])
