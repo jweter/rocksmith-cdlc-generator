@@ -80,11 +80,23 @@ class GuitarEvent(BaseModel):
     source_id: str
 
 
+class GuitarNoteEvent(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    start_seconds: float
+    end_seconds: float
+    midi: int
+    string: int
+    fret: int
+    source_id: str
+
+
 class AdaptiveDraft(BaseModel):
     model_config = ConfigDict(frozen=True)
     timeline_id: str
     blocker: str | None = None
     guitar: tuple[GuitarEvent, ...] = ()
+    guitar_notes: tuple[GuitarNoteEvent, ...] = ()
+    learning_mode: str | None = None
     bass: tuple[BassEvent, ...] = ()
     bass_tuning_midi: tuple[int,int,int,int] | None = None
     beat_grid_sha256: str | None = None
