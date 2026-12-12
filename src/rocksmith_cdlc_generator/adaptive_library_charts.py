@@ -114,8 +114,15 @@ def _selected_events(root: ET.Element) -> tuple[list[ET.Element], str]:
     return result, "phrase_maximum"
 
 
-def parse_library_chart(xml_path: Path, *, package_sha256: str) -> LibraryChart:
-    """Parse native Rocksmith XML without changing its recording timestamps."""
+def parse_library_chart(xml_path: Path, *, package_sha256: str,
+                        bridge_decoded: bool = False) -> LibraryChart:
+    """Parse XML without changing recording timestamps.
+
+    Authored RS2 XML uses capo-relative chordNote frets (EOF convention).
+    The pinned SNG decoder instead reconstructs chordNote frets directly
+    from absolute SNG template frets. Only its known output uses that lane.
+    Single notes are unchanged by this distinction.
+    """
     try:
         data = xml_path.read_bytes()
         root = ET.fromstring(data)
@@ -175,6 +182,11 @@ def parse_library_chart(xml_path: Path, *, package_sha256: str) -> LibraryChart:
                     continue
                 relative=f-capo
                 child=children.get(st,ET.Element("chordNote"))
+                if bridge_decoded and "fret" in child.attrib:
+                    if int(child.attrib["fret"])!=f:
+                        raise ValueError("decoded chord child disagrees with absolute template")
+                    child=ET.fromstring(ET.tostring(child))
+                    child.set("fret",str(relative))
                 n=note(child,start=start,string=st,fret=relative,inherited_sustain=sustain)
                 if n.string!=st or n.fret!=relative:
                     raise ValueError("chord child disagrees with template")
@@ -229,7 +241,7 @@ def _read_private_charts(candidate: AdaptiveLibraryCandidate, *,workspace_root: 
                 path=Path(raw).resolve()
                 if not path.is_relative_to(staging) or path.suffix.lower()!=".xml":
                     raise ValueError("chart output escaped private staging")
-                charts.append(parse_library_chart(path,package_sha256=candidate.source_sha256))
+                charts.append(parse_library_chart(path,package_sha256=candidate.source_sha256,bridge_decoded=True))
         except (subprocess.CalledProcessError,ValueError,KeyError,TypeError) as exc:
             raise PsarcImportError("Private chart conversion failed") from exc
         roles=tuple(c.role for c in charts)

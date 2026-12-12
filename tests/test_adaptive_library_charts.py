@@ -89,3 +89,18 @@ def test_ambiguous_duplicate_phrase_boundary_rejected(tmp_path):
     s=xml().replace("<levels>",'<phrases><phrase maxDifficulty="0"/><phrase maxDifficulty="2"/></phrases><phraseIterations><phraseIteration time="0" phraseId="0"/><phraseIteration time="1" phraseId="1"/><phraseIteration time="1" phraseId="0"/></phraseIterations><levels>').replace("</levels>",'<level difficulty="2"/></levels>')
     with pytest.raises(PsarcImportError,match="zero-length"):
         parse(tmp_path,s)
+
+
+@pytest.mark.parametrize("capo",[0,2,4])
+def test_pinned_decoder_absolute_chord_frets(tmp_path,capo):
+    authored=parse(tmp_path,xml(capo))
+    path=tmp_path/"decoded.xml"
+    path.write_text(xml(capo).replace('string="1" fret="3"',f'string="1" fret="{3+capo}"'))
+    decoded=m.parse_library_chart(path,package_sha256="a"*64,bridge_decoded=True)
+    assert decoded.chords==authored.chords and decoded.notes==authored.notes
+    if capo:
+        with pytest.raises(PsarcImportError,match="disagrees"):
+            m.parse_library_chart(path,package_sha256="a"*64)
+        path.write_text(xml(capo))
+        with pytest.raises(PsarcImportError,match="absolute template"):
+            m.parse_library_chart(path,package_sha256="a"*64,bridge_decoded=True)
