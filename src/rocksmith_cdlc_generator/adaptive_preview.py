@@ -21,7 +21,7 @@ from .score_source import ArrangementRole
 
 GRID_MODES=("Cowboy beat strum","Bass beat roots","Fingerstyle","Walking bass")
 MODES=("Cowboy chords","CAGED rhythm","Bass roots","Bass chord tones",
-       "Exact lead melody","Chord-tone exercise",*GRID_MODES)
+       "Exact lead melody","Exact bass line","Chord-tone exercise",*GRID_MODES)
 
 
 class CandidatePreview(BaseModel):
@@ -53,6 +53,8 @@ def preview_arrangement(arrangement: ReviewedExportArrangement, *,mode: str,
             grid_id=verify_projection_clock(arrangement,authority)
         except ValueError:
             return result(AdaptiveDraft(timeline_id="",blocker="REVIEWED_GRID_MISMATCH"))
+    if mode=="Exact bass line":
+        return result(AdaptiveDraft(timeline_id="",blocker="SELECT_NATIVE_BASS_CHART"))
     if mode=="Exact lead melody":
         return result(remap_lead_melody(arrangement,low_fret=low_fret,max_fret=max_fret))
     analysis=analyze_reviewed_harmony(arrangement)
@@ -73,7 +75,7 @@ def generate_harmony_preview(spans: tuple[HarmonySpan,...], *,mode: str,timeline
                              grid: BeatGrid | None=None,capo: int | None=None,
                              low_fret: int=0,max_fret: int=7) -> AdaptiveDraft:
     """Shared musical dispatcher for reviewed scores and native library charts."""
-    if mode not in MODES or mode=="Exact lead melody":
+    if mode not in MODES or mode in ("Exact lead melody","Exact bass line"):
         return AdaptiveDraft(timeline_id=timeline_id,blocker="UNSUPPORTED_HARMONY_MODE")
     kwargs=dict(timeline_id=timeline_id)
     if mode in GRID_MODES:

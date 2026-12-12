@@ -853,5 +853,5 @@ adaptive_arrangement_learning:
   approved_at: "2026-12-12"
   design: "docs/adaptive-arrangement-engine.md"
   scope: "Six-string guitar and four-string bass learning/acoustic editions"
-  state: "AR-01 #848 through AR-02c #851, AR-03a #852 and ten-slice candidate batch #853 merged; promoted beat-grid preview #854 merged; native library chart intake #855 merged; native library preview in CI/review"
-  next: "Use established timing; improve native single-note/multitrack coverage, audition and AR-11/12; retain existing Product Reality priority"
+  state: "AR-01 #848 through AR-02c #851, AR-03a #852 and ten-slice candidate batch #853 merged; promoted beat-grid preview #854 merged; native library chart intake #855 merged; native library preview #856 merged; exact melody/bass remap and synthetic audition in CI/review"
+  next: "Use established timing; extend mixed musical/multitrack coverage and backing audition, then AR-11/12; retain existing Product Reality priority"
