@@ -68,9 +68,14 @@ def test_project_dlcbuilder_variant_ids_and_asset_binding(tmp_path,monkeypatch):
     from rocksmith_cdlc_generator import build_presentation,timing_review,waveform_cache,ffmpeg
     from rocksmith_cdlc_generator.hashing import sha256_file
     from rocksmith_cdlc_generator.adaptive_export import prepare_adaptive_dlcbuilder
-    p=mixed(tmp_path)
+    from rocksmith_cdlc_generator import reviewed_export_events
+    from rocksmith_cdlc_generator.adaptive_preview import preview_arrangement
+    from tests.test_adaptive_harmony import arrangement,note
+    source=arrangement([note(i,m,start=1.0,duration=0.5) for i,m in enumerate((48,52,55))],[(0,1,2)])
+    monkeypatch.setattr(reviewed_export_events,"reviewed_export_arrangement",lambda *args:source)
+    p=preview_arrangement(source,mode="Cowboy chords")
     project=tmp_path/"project"
-    manifest=_manifest(project)
+    manifest=_manifest(project).model_copy(update={"source_sha256":source.recording_sha256})
     manifest.save(project)
     tempo=project/"tempo.json"
     tempo.write_text(_tempo().model_dump_json())
@@ -90,11 +95,18 @@ def test_project_dlcbuilder_variant_ids_and_asset_binding(tmp_path,monkeypatch):
     payload=json.loads(out.read_text())
     fields=payload["Arrangements"][0]["Fields"][0]
     assert payload["DLCKey"].startswith("adaptive") and fields["PersistentID"]
-    assert payload["Title"]["Value"].endswith("[Cowboy chords + riffs]")
+    assert payload["Title"]["Value"].endswith("[Cowboy chords]")
     receipt=json.loads((out.parent/"adaptive_export.json").read_text())
     assert not receipt["package_ready"] and receipt["original_audio_sha256"]==sha256_file(audio)
     assert all(sha256_file(out.parent/a["file"])==a["sha256"] for a in receipt["assets"])
     assert (project/"project.json").is_file() and not (project/"build").exists()
-    bad=p.model_copy(update=dict(recording_sha256="b"*64))
+    bad=p.model_copy(update=dict(recording_sha256="d"*64))
     with pytest.raises(ValueError,match="does not belong"):
         prepare_adaptive_dlcbuilder(bad,project,output_root=tmp_path/"out")
+
+
+    # Editing the reviewed source is distinct from changing the audio beat map.
+    changed=source.model_copy(update={"source_output_sha256":"e"*64})
+    monkeypatch.setattr(reviewed_export_events,"reviewed_export_arrangement",lambda *args:changed)
+    with pytest.raises(ValueError,match="source changed"):
+        prepare_adaptive_dlcbuilder(p,project,output_root=tmp_path/"out")

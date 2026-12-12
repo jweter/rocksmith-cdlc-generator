@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import mkdtemp
 
 from .adaptive_guitar import GUITAR
-from .adaptive_preview import CandidatePreview
+from .adaptive_preview import CandidatePreview, GRID_MODES
 from .beats import TempoMap
 from .fret_mapping import BassMapping, MappedNote
 from .fretboard import BassTuning
@@ -148,6 +148,24 @@ def stage_candidate_xml(preview: CandidatePreview, manifest: ProjectManifest, te
     (folder/"adaptive_export.json").write_text(json.dumps(receipt,indent=2),encoding="utf-8")
     return path
 
+def require_current_candidate(preview: CandidatePreview, project: Path) -> None:
+    """Check source snapshot identity, not re-align or request fresh approval."""
+    from .score_source import ArrangementRole
+    from .reviewed_export_events import reviewed_export_arrangement
+    from .adaptive_reviewed_grid import load_reviewed_grid_snapshot, verify_projection_clock
+    if preview.source_kind!="reviewed_project" or preview.draft.blocker:
+        raise ValueError("package build requires a successful reviewed-project candidate")
+    role=ArrangementRole(preview.source_role)
+    if preview.mode in GRID_MODES:
+        source,authority=load_reviewed_grid_snapshot(project,role)
+        identity=verify_projection_clock(source,authority)
+    else:
+        source=reviewed_export_arrangement(project,role)
+        identity=hashlib.sha256(source.model_dump_json().encode()).hexdigest()
+    if preview.recording_sha256!=source.recording_sha256 or identity!=preview.draft.timeline_id:
+        raise ValueError("candidate source changed; regenerate preview")
+
+
 def stage_reviewed_project_candidate(preview: CandidatePreview, project_dir: Path, *,
                                      output_root: Path) -> Path:
     """Bind XML to the actual reviewed project recording and beat map."""
@@ -158,6 +176,7 @@ def stage_reviewed_project_candidate(preview: CandidatePreview, project_dir: Pat
     manifest=ProjectManifest.load(project)
     if preview.source_kind!="reviewed_project" or preview.recording_sha256!=manifest.source_sha256:
         raise ValueError("candidate does not belong to this recording")
+    require_current_candidate(preview,project)
     normalized_audio_path(project)
     path=authoritative_tempo_map_path(project)
     if not preview.tempo_map_sha256 or sha256_file(path)!=preview.tempo_map_sha256:
