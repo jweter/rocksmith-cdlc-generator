@@ -10,7 +10,6 @@ import json
 from math import isfinite
 from pathlib import Path
 from tempfile import mkdtemp
-from xml.etree import ElementTree as ET
 
 from .adaptive_guitar import GUITAR
 from .adaptive_preview import CandidatePreview, GRID_MODES
@@ -45,30 +44,6 @@ def _no_overlaps(intervals):
         raise ValueError("overlapping adaptive attacks")
 
 
-def _add_adaptive_anchors(root, attacks, *, capo=0):
-    """Emit fret-hand positions for our generated, known fretboard positions.
-
-    This is a deterministic geometric policy, not an EOF algorithm port.
-    Reuse the previous hand position when it covers the next fretted notes;
-    open strings do not require a move. Anchor times are existing attacks.
-    """
-    anchors=root.find("levels/level/anchors")
-    previous=None
-    for start,frets in sorted(attacks):
-        physical=[f+capo for f in frets if f>0]
-        if previous is not None and all(previous[0]<=f<previous[0]+previous[1] for f in physical):
-            continue
-        fret=min(physical) if physical else max(1,capo+1)
-        width=max(4,max(physical)-fret+1) if physical else 4
-        fret=min(fret,25-width)
-        if fret<1 or width>24 or any(not fret<=f<fret+width for f in physical):
-            raise ValueError("invalid adaptive fret-hand position")
-        ET.SubElement(anchors,"anchor",{"time":f"{start:.3f}","fret":str(fret),"width":f"{width:.3f}"})
-        previous=(fret,width)
-    anchors.set("count",str(len(anchors)))
-    return root
-
-
 def render_adaptive_xml(preview: CandidatePreview, manifest: ProjectManifest, tempo: TempoMap):
     """Return (role, XML, variant digest); keep generated trust distinct from source trust."""
     d=preview.draft
@@ -78,9 +53,8 @@ def render_adaptive_xml(preview: CandidatePreview, manifest: ProjectManifest, te
         raise ValueError("mixed instrument candidate is not one arrangement")
     duration=manifest.source_metadata.duration_seconds
     beats=[b.time for b in tempo.beats]
-    # Existing Rocksmith grids can contain a trailing beat beyond songLength.
-    # Keep those native markers; playable candidate intervals remain bounded
-    # by the actual recording duration below.
+    # Native packages may include a trailing beat beyond songLength;
+    # playable events still must be bounded by the recording duration.
     if (len(beats)<2 or not isfinite(duration) or duration<=0
             or any(not isfinite(t) or t<0 for t in beats)
             or (preview.source_kind!="native_library" and any(t>duration for t in beats))):
@@ -112,8 +86,7 @@ def render_adaptive_xml(preview: CandidatePreview, manifest: ProjectManifest, te
         _no_overlaps(intervals)
         mapping=BassMapping(tuning=tuning,max_fret=max(n.fret for n in notes),
                             notes=sorted(notes,key=lambda n:n.start))
-        root=build_rocksmith_bass_xml(variant,tempo,mapping)
-        return "bass",_add_adaptive_anchors(root,[(e.start_seconds,(e.fret,)) for e in d.bass]),identity
+        return "bass",build_rocksmith_bass_xml(variant,tempo,mapping),identity
     capos={e.voicing.capo for e in d.guitar}
     if d.guitar_notes:
         capos.add(d.guitar_capo)
@@ -149,9 +122,7 @@ def render_adaptive_xml(preview: CandidatePreview, manifest: ProjectManifest, te
     chart=GuitarAuthoringChart(arrangement=role,source_sha256=identity,alignment_confidence=0.0,
         tuning_midi=GUITAR,capo=capo,single_notes=sorted(singles,key=lambda n:n.start_seconds),
         chords=sorted(chords,key=lambda c:c.start_seconds))
-    root=build_rocksmith_guitar_xml(variant,tempo,chart)
-    attacks=[(e.start_seconds,e.voicing.frets) for e in d.guitar]+[(e.start_seconds,(e.fret,)) for e in d.guitar_notes]
-    return role,_add_adaptive_anchors(root,attacks,capo=capo),identity
+    return role,build_rocksmith_guitar_xml(variant,tempo,chart),identity
 
 
 def stage_candidate_xml(preview: CandidatePreview, manifest: ProjectManifest, tempo: TempoMap,

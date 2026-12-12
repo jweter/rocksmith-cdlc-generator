@@ -113,14 +113,8 @@ def test_project_dlcbuilder_variant_ids_and_asset_binding(tmp_path,monkeypatch):
 
 
 @pytest.mark.parametrize("mode",["Cowboy chords","CAGED rhythm","Bass roots","Bass chord tones"])
-def test_generated_anchors_cover_adaptive_attacks(tmp_path,mode):
+def test_adaptive_export_does_not_invent_unqualified_anchors(tmp_path,mode):
     p=library_preview(parse(tmp_path,xml()),mode=mode)
     _,root,_=render_adaptive_xml(p,_manifest(tmp_path/"project"),_tempo())
-    anchors=root.findall("levels/level/anchors/anchor")
-    assert anchors and int(root.find("levels/level/anchors").get("count"))==len(anchors)
-    attacks=[(e.start_seconds,e.voicing.frets,e.voicing.capo) for e in p.draft.guitar]
-    attacks += [(e.start_seconds,(e.fret,),0) for e in p.draft.bass]
-    for time,frets,capo in attacks:
-        a=next(a for a in reversed(anchors) if float(a.get("time"))<=time+0.0005)
-        low,width=int(a.get("fret")),float(a.get("width"))
-        assert all(low<=f+capo<low+width for f in frets if f>0)
+    anchors=root.find("levels/level/anchors")
+    assert anchors is not None and anchors.get("count")=="0" and len(anchors)==0
