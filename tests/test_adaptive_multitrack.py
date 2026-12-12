@@ -114,3 +114,54 @@ def test_bass_overlap_is_unresolved():
     b = arrangement([note(0,36,duration=1.5),note(1,43,start=8.13,duration=0.5)],
                     [],role=ArrangementRole.bass).model_copy(update={"source_track_index":2})
     assert "OVERLAPPING_BASS_EVIDENCE" in reconcile_harmony(guitar(),(b,)).spans[0].blockers
+
+
+@pytest.mark.parametrize("composed_role", [ArrangementRole.rhythm, ArrangementRole.lead])
+def test_composed_source_cannot_count_as_independent_evidence(composed_role):
+    g = guitar()
+    lead = guitar(role=ArrangementRole.lead)
+    composed = g if composed_role is ArrangementRole.rhythm else lead
+    origin_track = 1 if composed_role is ArrangementRole.rhythm else 0
+    composed = composed.model_copy(update={"notes": [
+        n.model_copy(update={"composition_source_track_index": origin_track,
+                             "composition_source_event_index": n.source_event_index})
+        for n in composed.notes
+    ]})
+    if composed_role is ArrangementRole.rhythm:
+        g = composed
+    else:
+        lead = composed
+    result = reconcile_harmony(g,(lead,))
+    assert result.blocker == "COMPOSED_SOURCE_INDEPENDENCE_UNPROVEN"
+    assert not result.spans
+    for instrument in ("guitar","bass"):
+        d = draft_from_multitrack_harmony(g,(lead,),instrument=instrument)
+        assert d.blocker == result.blocker and not d.guitar and not d.bass
+
+
+def test_secondary_chord_roundoff_does_not_reject_agreement():
+    g = guitar()
+    lead = guitar(role=ArrangementRole.lead)
+    lead = lead.model_copy(update={"notes": [
+        n.model_copy(update={"reviewed_duration_seconds": 2.000000000000001})
+        for n in lead.notes
+    ]})
+    r = reconcile_harmony(g,(lead,))
+    assert r.blocker is None and not r.spans[0].blockers
+    assert len(r.spans[0].corroborating_chord_ids) == 1
+    for instrument in ("guitar","bass"):
+        d = draft_from_multitrack_harmony(g,(lead,),instrument=instrument)
+        assert d.blocker is None
+        event = (d.guitar or d.bass)[0]
+        assert event.start_seconds == 7.13 and event.end_seconds == 7.13+2
+
+
+def test_material_secondary_boundary_difference_still_blocks():
+    g = guitar()
+    lead = guitar(role=ArrangementRole.lead)
+    lead = lead.model_copy(update={"notes": [
+        n.model_copy(update={"reviewed_duration_seconds": 1.999})
+        for n in lead.notes
+    ]})
+    r = reconcile_harmony(g,(lead,))
+    assert "SECONDARY_CHORD_INTERVAL_MISMATCH" in r.spans[0].blockers

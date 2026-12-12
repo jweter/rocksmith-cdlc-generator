@@ -63,6 +63,13 @@ def reconcile_harmony(
     if any(a.recording_sha256 != primary.recording_sha256 or
            a.score_sha256 != primary.score_sha256 for a in others):
         return blocked("CROSS_TRACK_SOURCE_MISMATCH")
+    # Composed guitar lanes can contain events from a different source track
+    # than their top-level track index. Until origin-level independence is
+    # established, these projections cannot corroborate one another.
+    if any(n.composition_source_track_index is not None or
+           n.composition_source_event_index is not None
+           for a in projections for n in a.notes):
+        return blocked("COMPOSED_SOURCE_INDEPENDENCE_UNPROVEN")
     if len({a.source_track_index for a in projections}) != len(projections):
         return blocked("DUPLICATE_SOURCE_TRACK")
     if not any(a.notes for a in others):
@@ -156,7 +163,8 @@ def reconcile_harmony(
                 issues.append("UNRESOLVED_SECONDARY_HARMONY")
             elif (other.root_pc, other.quality) != (f.root_pc, f.quality):
                 issues.append("CONFLICTING_GUITAR_HARMONY")
-            elif (other.start_seconds, other.end_seconds) != (f.start_seconds, f.end_seconds):
+            elif (not same_boundary(other.start_seconds, f.start_seconds) or
+                  not same_boundary(other.end_seconds, f.end_seconds)):
                 issues.append("SECONDARY_CHORD_INTERVAL_MISMATCH")
             else:
                 chord_ids.append(other.source_id)
