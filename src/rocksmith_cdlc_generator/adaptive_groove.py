@@ -2,20 +2,25 @@
 from __future__ import annotations
 
 import hashlib
-from math import isfinite
+from math import isclose, isfinite
 from typing import Literal
 
 from .adaptive_arrangement import AdaptiveDraft, HarmonySpan
 from .adaptive_bass import optimized_bass_draft, Pattern
 from .adaptive_guitar import optimized_guitar_draft, valid_spans
 from .beats import TempoMap
+from .accepted_score_timing import AcceptedScoreTimingMap
 from .fretboard import BassTuning, E_STANDARD
 
 
-def _grid_points(grid: TempoMap, subdivision: int) -> tuple[float,...]:
+BeatGrid = TempoMap | AcceptedScoreTimingMap
+
+
+def _grid_points(grid: BeatGrid, subdivision: int) -> tuple[float,...]:
     if type(subdivision) is not int or subdivision not in (1,2,4):
         raise ValueError("unsupported subdivision")
-    times=tuple(b.time for b in grid.beats)
+    times=(tuple(p.reviewed_time_seconds for p in grid.points)
+           if isinstance(grid,AcceptedScoreTimingMap) else tuple(b.time for b in grid.beats))
     if (len(times)<2 or any(not isfinite(t) or t<0 for t in times)
             or any(b<=a for a,b in zip(times,times[1:]))):
         raise ValueError("invalid reviewed beat grid")
@@ -29,17 +34,22 @@ def _grid_points(grid: TempoMap, subdivision: int) -> tuple[float,...]:
 
 
 def _segments(s: HarmonySpan, points: tuple[float,...]) -> tuple[tuple[float,float],...]:
-    if s.start_seconds<points[0] or s.end_seconds>points[-1]:
+    def same(a,b):
+        return isclose(a,b,rel_tol=0.0,abs_tol=1e-9)
+    if (s.start_seconds<points[0] and not same(s.start_seconds,points[0])) or (
+            s.end_seconds>points[-1] and not same(s.end_seconds,points[-1])):
         raise ValueError("grid does not cover harmony")
-    boundaries=(s.start_seconds,*(p for p in points if s.start_seconds<p<s.end_seconds),s.end_seconds)
+    boundaries=(s.start_seconds,*(p for p in points if s.start_seconds<p<s.end_seconds
+                                    and not same(p,s.start_seconds) and not same(p,s.end_seconds)),s.end_seconds)
     return tuple(zip(boundaries,boundaries[1:]))
 
 
 def beat_aware_draft(
-    spans: tuple[HarmonySpan,...], *, timeline_id: str, grid: TempoMap,
+    spans: tuple[HarmonySpan,...], *, timeline_id: str, grid: BeatGrid,
     grid_timeline_id: str, instrument: Literal["guitar","bass"],
     subdivision: int=1, capo: int | None=None,
     bass_mode: Pattern="roots", tuning: BassTuning=E_STANDARD,
+    low_fret: int=0,max_fret: int=7,
 ) -> AdaptiveDraft:
     """Repeat chords or cycle selected bass patterns on supplied beat segments.
 
@@ -65,7 +75,8 @@ def beat_aware_draft(
         return base.model_copy(update={"guitar":events,"beat_grid_sha256":digest})
     if instrument!="bass" or capo not in (None,0):
         return blocked("UNSUPPORTED_MODE")
-    base=optimized_bass_draft(spans,timeline_id=timeline_id,tuning=tuning,mode=bass_mode)
+    base=optimized_bass_draft(spans,timeline_id=timeline_id,tuning=tuning,mode=bass_mode,
+                              low_fret=low_fret,max_fret=max_fret)
     if base.blocker:
         return base
     events=[]
