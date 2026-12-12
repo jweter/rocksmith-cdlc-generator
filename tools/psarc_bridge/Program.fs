@@ -104,6 +104,41 @@ let private importPackage (psarcPath: string) (extractionDirectory: string) =
 
     Console.Out.Write(JsonSerializer.Serialize(payload))
 
+// Separate adaptive intake command; preserve the legacy Bass import contract.
+let private importCharts (psarcPath: string) (extractionDirectory: string) =
+    Directory.CreateDirectory extractionDirectory |> ignore
+    let platform = Platform.fromPackageFileName psarcPath
+    use psarc = PSARC.OpenFile(psarcPath)
+    let entries = psarc.Manifest
+    let xblocks = entries |> List.filter (fun path -> path.EndsWith(".xblock", StringComparison.OrdinalIgnoreCase))
+    if xblocks.Length <> 1 then
+        failwith "Adaptive chart intake supports one song per package."
+    // Refuse archive paths that could escape the fresh private directory.
+    for path in entries do
+        let normalized = path.Replace('\\', '/')
+        if Path.IsPathRooted(normalized) || normalized.Contains(":") ||
+           (normalized.Split('/') |> Array.exists (fun part -> part = "..")) then
+            failwith "Unsafe archive entry path."
+    psarc.ExtractFiles(extractionDirectory).GetAwaiter().GetResult()
+    let paths = Directory.GetFiles(extractionDirectory, "*.sng", SearchOption.AllDirectories)
+    let chartXmlPaths =
+        [| "lead", "Lead"; "rhythm", "Rhythm"; "bass", "Bass" |]
+        |> Array.collect (fun (role, label) ->
+            let matches = paths |> Array.filter (isInstrumentalSng role)
+            if matches.Length > 1 then
+                failwith $"Ambiguous {label} arrangement; select a single chart first."
+            matches |> Array.map (fun sngPath ->
+                let targetPath = Path.Combine(extractionDirectory, $"arr_{role}_RS2.xml")
+                ConvertInstrumental.sngFileToXml sngPath targetPath platform |> Async.RunSynchronously
+                let xml = InstrumentalArrangement.Load(targetPath)
+                xml.MetaData.Arrangement <- label
+                xml.Save(targetPath)
+                targetPath))
+    if chartXmlPaths.Length = 0 then
+        failwith "No supported instrumental charts."
+    Console.Out.Write(JsonSerializer.Serialize(
+        {| upstreamCommit = UpstreamCommit; chartXmlPaths = chartXmlPaths |}))
+
 [<EntryPoint>]
 let main argv =
     try
@@ -113,11 +148,14 @@ let main argv =
         elif argv.Length = 3 && argv[0].Equals("extract", StringComparison.OrdinalIgnoreCase) then
             extractRawPackage (Path.GetFullPath argv[1]) (Path.GetFullPath argv[2])
             0
+        elif argv.Length = 3 && argv[0].Equals("charts", StringComparison.OrdinalIgnoreCase) then
+            importCharts (Path.GetFullPath argv[1]) (Path.GetFullPath argv[2])
+            0
         elif argv.Length = 2 then
             importPackage (Path.GetFullPath argv[0]) (Path.GetFullPath argv[1])
             0
         else
-            eprintfn "Usage: RocksmithPsarcBridge <package.psarc> <extraction-directory> | RocksmithPsarcBridge inspect <package.psarc> | RocksmithPsarcBridge extract <package.psarc> <extraction-directory>"
+            eprintfn "Usage: RocksmithPsarcBridge <package.psarc> <extraction-directory> | RocksmithPsarcBridge inspect <package.psarc> | RocksmithPsarcBridge extract <package.psarc> <extraction-directory> | RocksmithPsarcBridge charts <package.psarc> <extraction-directory>"
             2
     with ex ->
         eprintfn "%s" ex.Message
