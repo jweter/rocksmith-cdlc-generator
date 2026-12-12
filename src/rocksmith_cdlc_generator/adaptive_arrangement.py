@@ -86,6 +86,7 @@ class AdaptiveDraft(BaseModel):
     blocker: str | None = None
     guitar: tuple[GuitarEvent, ...] = ()
     bass: tuple[BassEvent, ...] = ()
+    bass_tuning_midi: tuple[int,int,int,int] | None = None
     # Candidate generation cannot confer source, timing or package authority.
     review_required: Literal[True] = True
 
@@ -209,4 +210,4 @@ def build_adaptive_draft(
             events.append(BassEvent(start_seconds=start, end_seconds=end,
                                     string=position.string, fret=position.fret,
                                     midi=position.midi, source_id=span.source_id))
-    return AdaptiveDraft(timeline_id=timeline_id, bass=tuple(events))
+    return AdaptiveDraft(timeline_id=timeline_id, bass=tuple(events), bass_tuning_midi=E_STANDARD.open_midi)
