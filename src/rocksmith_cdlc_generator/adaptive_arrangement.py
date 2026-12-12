@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .fretboard import E_STANDARD, FretPosition, candidate_positions
 
@@ -41,6 +41,17 @@ class HarmonySpan(BaseModel):
     root_pc: int = Field(ge=0, le=11)
     quality: Quality
     source_id: str = Field(min_length=1)
+    bass_pc: int | None = Field(default=None, ge=0, le=11)
+
+    @model_validator(mode="after")
+    def validate_bass_pitch(self) -> "HarmonySpan":
+        if self.bass_pc is not None and (self.bass_pc - self.root_pc) % 12 not in _INTERVALS[self.quality]:
+            raise ValueError("inversion bass must be a chord tone")
+        return self
+
+    @property
+    def lowest_pc(self) -> int:
+        return self.root_pc if self.bass_pc is None else self.bass_pc
 
 
 class GuitarVoicing(BaseModel):
@@ -104,20 +115,26 @@ def caged_major_candidates(root_pc: int, *, max_fret: int = 15) -> tuple[GuitarV
 
 def _open_voicing(span: HarmonySpan, capo: int) -> GuitarVoicing | None:
     for root, quality, frets in _OPEN:
-        if (
-            quality == span.quality
-            and (root + capo) % 12 == span.root_pc
-            and _matches(frets, capo, span.root_pc, span.quality)
-        ):
-            return GuitarVoicing(frets=frets, capo=capo)
+        if quality != span.quality or (root + capo) % 12 != span.root_pc:
+            continue
+        # Preserve the full pitch set while optionally removing low strings
+        # to expose the requested inversion. Never add an invented note.
+        for cut in range(6):
+            candidate = tuple(-1 if i < cut else f for i, f in enumerate(frets))
+            pitches = [p + f + capo for p, f in zip(_GUITAR, candidate) if f >= 0]
+            if (pitches and min(pitches) % 12 == span.lowest_pc
+                    and _matches(candidate, capo, span.root_pc, span.quality)):
+                return GuitarVoicing(frets=candidate, capo=capo)
     return None
 
 
 def _bass_positions(span: HarmonySpan, mode: BassMode) -> tuple[FretPosition, ...]:
+    if mode != "roots" and span.lowest_pc != span.root_pc:
+        return ()
     offsets = (0,) if mode == "roots" else (0, 7, 12)
     # Find the lowest root with all required pitches available in first position.
     for root in range(28, 56):
-        if root % 12 != span.root_pc:
+        if root % 12 != span.lowest_pc:
             continue
         choices = [
             candidate_positions(root + offset, E_STANDARD, max_fret=5)
@@ -175,6 +192,8 @@ def build_adaptive_draft(
         return blocked("BASS_CAPO_UNSUPPORTED")
     events = []
     for span in spans:
+        if bass_mode == "root_fifth_octave" and span.lowest_pc != span.root_pc:
+            return blocked("INVERSION_PATTERN_UNSUPPORTED")
         positions = _bass_positions(span, bass_mode)
         if not positions:
             return blocked("NO_FIRST_POSITION_BASS_PATTERN")

@@ -189,9 +189,9 @@ def draft_from_reviewed_harmony(
     bass_mode: Literal["roots", "root_fifth_octave"] = "roots",
     capo: int | None = None,
 ) -> AdaptiveDraft:
-    """Only fully resolved root-position spans can enter AR-01.
+    """Only fully resolved harmony spans can enter the candidate engine.
 
-    Inversions remain explicit evidence, not silently discarded. Reanalyze
+    Inversions remain explicit evidence and must be preserved by the candidate. Reanalyze
     the supplied projection every time; no stale cached span is accepted.
     """
     analysis = analyze_reviewed_harmony(arrangement)
@@ -202,11 +202,8 @@ def draft_from_reviewed_harmony(
         if f.blocker or f.root_pc is None or f.quality is None:
             return AdaptiveDraft(timeline_id=analysis.timeline_id,
                                  blocker="UNRESOLVED_HARMONIC_EVIDENCE")
-        if f.lowest_pc != f.root_pc:
-            return AdaptiveDraft(timeline_id=analysis.timeline_id,
-                                 blocker="INVERSION_NOT_SUPPORTED_BY_DRAFT")
         spans.append(HarmonySpan(start_seconds=f.start_seconds, end_seconds=f.end_seconds,
-                                 root_pc=f.root_pc, quality=f.quality, source_id=f.source_id))
+                                 root_pc=f.root_pc, quality=f.quality, source_id=f.source_id, bass_pc=f.lowest_pc))
     return build_adaptive_draft(tuple(spans), timeline_id=analysis.timeline_id,
                                 instrument=instrument, bass_mode=bass_mode, capo=capo)
 

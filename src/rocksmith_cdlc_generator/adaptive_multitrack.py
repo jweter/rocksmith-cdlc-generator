@@ -151,8 +151,6 @@ def reconcile_harmony(
             if len(onset_pcs) > 1:
                 issues.append("AMBIGUOUS_BASS_ONSET")
         onset = next(iter(onset_pcs)) if len(onset_pcs) == 1 else None
-        if onset is not None and onset != f.root_pc:
-            issues.append("BASS_INVERSION_REQUIRES_SUPPORT")
         chord_ids = []
         for other in secondary_findings:
             if not intersects(other.start_seconds, other.end_seconds, f):
@@ -193,11 +191,10 @@ def draft_from_multitrack_harmony(
             return AdaptiveDraft(timeline_id=result.timeline_id, blocker=span.blockers[0])
         if f.root_pc is None or f.quality is None:
             return AdaptiveDraft(timeline_id=result.timeline_id, blocker="UNRESOLVED_PRIMARY_HARMONY")
-        if f.lowest_pc != f.root_pc:
-            return AdaptiveDraft(timeline_id=result.timeline_id, blocker="INVERSION_NOT_SUPPORTED_BY_DRAFT")
         spans.append(HarmonySpan(
             start_seconds=f.start_seconds, end_seconds=f.end_seconds,
             root_pc=f.root_pc, quality=f.quality,
+            bass_pc=span.bass_onset_pc if span.bass_onset_pc is not None else f.lowest_pc,
             source_id=f"{result.timeline_id}:{f.source_id}",
         ))
     return build_adaptive_draft(tuple(spans), timeline_id=result.timeline_id,

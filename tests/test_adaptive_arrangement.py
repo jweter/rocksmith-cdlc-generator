@@ -123,3 +123,13 @@ def test_bass_failure_is_atomic_and_missing_timeline_blocks():
     assert d.blocker == "NO_FIRST_POSITION_BASS_PATTERN" and not d.bass
     d = build_adaptive_draft((span(),), timeline_id="", instrument="guitar")
     assert d.blocker == "MISSING_TIMELINE_ID" and not d.guitar
+
+def test_inversion_requires_chord_tone_and_does_not_invent_pattern():
+    with pytest.raises(ValidationError):
+        HarmonySpan(start_seconds=1.0,end_seconds=2.0,root_pc=0,quality="major",
+                    source_id="test",bass_pc=1)
+    s = HarmonySpan(start_seconds=1.0,end_seconds=2.0,root_pc=0,quality="major",
+                    source_id="test",bass_pc=4)
+    d = build_adaptive_draft((s,),timeline_id="aligned",instrument="bass",
+                             bass_mode="root_fifth_octave")
+    assert d.blocker == "INVERSION_PATTERN_UNSUPPORTED" and not d.bass

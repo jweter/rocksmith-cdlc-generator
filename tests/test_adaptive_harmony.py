@@ -59,14 +59,17 @@ def test_both_instruments_use_same_clock_and_preserve_gap():
     assert a.model_dump_json() == before
 
 
-def test_inversion_preserved_but_not_silently_adapted():
+def test_inversion_preserved_in_both_lanes():
     a = arrangement([note(0,40),note(1,43),note(2,48)],[(0,1,2)])
     f, = harmony.analyze_reviewed_harmony(a).findings
     assert (f.root_pc,f.lowest_pc) == (0,4)
-    for instrument in ("guitar","bass"):
-        d = harmony.draft_from_reviewed_harmony(a,instrument=instrument)
-        assert d.blocker == "INVERSION_NOT_SUPPORTED_BY_DRAFT"
-        assert not d.bass and not d.guitar
+    d = harmony.draft_from_reviewed_harmony(a,instrument="bass")
+    assert d.blocker is None and d.bass[0].midi % 12 == 4
+    g = harmony.draft_from_reviewed_harmony(a,instrument="guitar")
+    assert g.blocker is None
+    v = g.guitar[0].voicing
+    pitches = [p+f+v.capo for p,f in zip((40,45,50,55,59,64),v.frets) if f>=0]
+    assert min(pitches)%12 == 4 and {p%12 for p in pitches} == {0,4,7}
 
 
 @pytest.mark.parametrize("pitches", [[48,49,55],[48,52,55,58],[48,52]])
