@@ -97,6 +97,7 @@ class AdaptiveDraft(BaseModel):
     guitar: tuple[GuitarEvent, ...] = ()
     guitar_notes: tuple[GuitarNoteEvent, ...] = ()
     learning_mode: str | None = None
+    guitar_capo: int = 0
     bass: tuple[BassEvent, ...] = ()
     bass_tuning_midi: tuple[int,int,int,int] | None = None
     beat_grid_sha256: str | None = None
