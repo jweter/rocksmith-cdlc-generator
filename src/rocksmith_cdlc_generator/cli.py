@@ -258,6 +258,17 @@ def build_parser() -> argparse.ArgumentParser:
     adaptive.add_argument("--bridge", type=Path)
     adaptive.add_argument("--timeout", type=int, default=3600)
 
+    native = sub.add_parser("stage-adaptive-library", help="Prepare private adaptive XML and original WEM inputs from a local song")
+    native.add_argument("package",type=Path)
+    native.add_argument("--rocksmith-root",required=True,type=Path)
+    native.add_argument("--output",required=True,type=Path)
+    native.add_argument("--mode",required=True,choices=MODES)
+    native.add_argument("--source-role",choices=["lead","rhythm","bass"],default="rhythm")
+    native.add_argument("--capo",type=int)
+    native.add_argument("--low-fret",type=int,default=0)
+    native.add_argument("--max-fret",type=int,default=7)
+    native.add_argument("--bridge",type=Path)
+
     launch = sub.add_parser("launch-dlcbuilder", help="Run build-readiness checks, then open the .rs2dlc project in DLC Builder")
     launch.add_argument("project", type=Path)
     launch.add_argument("--executable", required=True, type=Path, help="Path to DLC Builder executable")
@@ -486,6 +497,12 @@ def main() -> None:
             wwise=args.wwise, dlcbuilder_project=args.dlcbuilder_project,
             timeout_seconds=args.timeout,
         ))
+        return
+    if args.command == "stage-adaptive-library":
+        from .adaptive_native_export import stage_native_variant
+        print(stage_native_variant(args.package,rocksmith_root=args.rocksmith_root,
+              output_root=args.output,source_role=args.source_role,mode=args.mode,
+              bridge_path=args.bridge,capo=args.capo,low_fret=args.low_fret,max_fret=args.max_fret))
         return
     if args.command == "build-adaptive-psarc":
         from .adaptive_packager import build_adaptive_psarc,build_adaptive_suite
