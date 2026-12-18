@@ -168,6 +168,19 @@ agreement between two transcription pipelines:
   PROJECT` to grade the generator's `analysis/bass_raw.json` and
   `tempo_map.json` on the exact same original WAV. Either engine can
   be evaluated alone, or both independently.
+- `cdlc-auto-cdlc-truth generate --out-dir DIRECTORY --profile mix` writes
+  the **bass + guitar + drums mixture** (`bass-guitar-drums-mix-v1`). The
+  bass line and beat grid are identical to the original fixture, so the same
+  gates apply. Guitar chords sit in the bass register (some pitches equal a
+  bass pitch) and drums keep playing through the four-beat bass rest. Guitar
+  and drum events are recorded in `fixture.json` but never scored as notes;
+  they let the benchmark name a bass prediction that followed the band
+  (`BASS_NOTE_FROM_NON_BASS_SOURCE`, `non_bass_leakage_notes`). A plain
+  wrong-pitch error on a real bass onset is not blamed on the band. `evaluate`
+  reads the profile from the sidecar, so it grades either fixture. The
+  `auto_cdlc_executor` still runs only the original profile. This is synthetic
+  only: no separator or auto-cdlc has been run on the mix, and it proves
+  nothing about real songs.
 - For each engine, the report measures exact-octave note F1, absolute
   first-note phase, note-onset MAE, note-duration MAE, longitudinal
   timing drift, beat/downbeat F1, and **first beat/downbeat phase**.
