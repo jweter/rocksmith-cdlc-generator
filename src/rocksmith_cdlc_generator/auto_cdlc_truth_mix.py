@@ -87,12 +87,16 @@ def _noise(seed: int):
         yield state / 0x3FFFFFFF - 1.0
 
 
-@lru_cache(maxsize=1)
-def _render_wav() -> bytes:
-    beat_frames, notes = _canonical_events()
-    frame_count = beat_frames[-1] + 2 * SAMPLE_RATE
-    mix = array("d", [0.0]) * frame_count
+STEMS = ("bass", "guitar", "drums")
 
+
+def _frame_count() -> int:
+    beat_frames, _notes = _canonical_events()
+    return beat_frames[-1] + 2 * SAMPLE_RATE
+
+
+def _add_bass(mix: array) -> None:
+    _beat_frames, notes = _canonical_events()
     for note in notes:  # the bass line, unchanged from the original fixture
         start = round(float(note["onset_seconds"]) * SAMPLE_RATE)
         length = round(float(note["duration_seconds"]) * SAMPLE_RATE)
@@ -102,6 +106,8 @@ def _render_wav() -> bytes:
             phase = 2 * pi * frequency * pos / SAMPLE_RATE
             mix[start + pos] += 3300 * envelope * (sin(phase) + 0.25 * sin(2 * phase))
 
+
+def _add_guitar(mix: array) -> None:
     for guitar in _guitar_events():
         start = round(float(guitar["onset_seconds"]) * SAMPLE_RATE)
         length = round(float(guitar["duration_seconds"]) * SAMPLE_RATE)
@@ -115,6 +121,8 @@ def _render_wav() -> bytes:
                 * (sin(phase) + 0.5 * sin(2 * phase) + 0.33 * sin(3 * phase))
             )
 
+
+def _add_drums(mix: array) -> None:
     for index, hit in enumerate(_drum_events()):
         start = round(float(hit["onset_seconds"]) * SAMPLE_RATE)
         kind = hit["kind"]
@@ -145,7 +153,12 @@ def _render_wav() -> bytes:
                 )
                 previous = current
 
-    samples = array("h", [0]) * frame_count
+
+_ADDERS = {"bass": _add_bass, "guitar": _add_guitar, "drums": _add_drums}
+
+
+def _to_wav(mix: array) -> bytes:
+    samples = array("h", [0]) * len(mix)
     for i, value in enumerate(mix):
         samples[i] = max(-_INT16_MAX - 1, min(_INT16_MAX, int(value)))
     if sys.byteorder != "little":
@@ -157,6 +170,24 @@ def _render_wav() -> bytes:
         wav.setframerate(SAMPLE_RATE)
         wav.writeframes(samples.tobytes())
     return handle.getvalue()
+
+
+@lru_cache(maxsize=1)
+def _render_wav() -> bytes:
+    mix = array("d", [0.0]) * _frame_count()
+    for stem in STEMS:  # one accumulator, in this order: the mix bytes are fixed
+        _ADDERS[stem](mix)
+    return _to_wav(mix)
+
+
+@lru_cache(maxsize=3)
+def render_stem_wav(stem: str) -> bytes:
+    """One instrument of the mix on its own: the exact reference a separator is graded on."""
+    if stem not in _ADDERS:
+        raise KnownTruthError(f"Unknown stem {stem!r}; expected one of {STEMS}")
+    mix = array("d", [0.0]) * _frame_count()
+    _ADDERS[stem](mix)
+    return _to_wav(mix)
 
 
 def mixed_truth(wav_sha256: str) -> dict[str, object]:
