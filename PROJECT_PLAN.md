@@ -1265,3 +1265,7 @@ touched.
 Owner explicitly requested generation for **both guitar and bass** from structured scores and lawful existing Rocksmith arrangements. This is an additive future capability, not a replacement for faithful original charts or the current Product Reality Gate. A derived edition deliberately changes notes for learning or performance; do not score it as a failed faithful transcription.
 
 See [adaptive-arrangement-engine.md](docs/adaptive-arrangement-engine.md) for the detailed scope, dependencies, acceptance criteria and ordered slices. Guitar: Cowboy Chords, acoustic rhythm, CAGED rhythm/lead, triads, arpeggios and fingerstyle. Bass: roots, root–fifth–octave, chord tones, connected positions, groove and walking bass. Reuse one source-aligned recording clock, preserve rests and source provenance, never invent uncertain harmony, and create separate local staged editions with unique package identities. Both instruments are first-class. No automatic live-library overwrite or commercial material in Git. Existing review, exact-head CI and Product Reality requirements remain in force.
+
+## Synthetic benchmark entrance negative control (2026-12-17)
+
+- [x] Reject a phantom bass note before the first legitimate entrance: PR #867, merged commit `bff7297dd9d7947d8192cfa4d1a240187d67b76c`. The regression in `tests/test_auto_cdlc_truth_benchmark.py` checks FAIL, one false positive and FIRST_BASS_ONSET_OUT_OF_PHASE. This is synthetic test coverage only, not real-song acceptance or completion of #866.
