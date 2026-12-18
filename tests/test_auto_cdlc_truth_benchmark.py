@@ -36,7 +36,7 @@ def _upstream_fixture(
     tmp_path: Path, truth: dict,
     *, shift: float = 0.0, octave: bool = False,
     omit_first: bool = False, beat_shift: float = 0.0,
-    duration_shift: float = 0.0,
+    duration_shift: float = 0.0, phantom: bool = False,
 ):
     folder = tmp_path / "fake-upstream"
     folder.mkdir()
@@ -49,6 +49,10 @@ def _upstream_fixture(
             confidence=1.0, timing_confidence=1.0, pitch_confidence=1.0,
         ) for i, note in enumerate(notes)
     ]
+    if phantom:
+        events.append(NoteEvent(start=6.0, duration=0.2, midi=40,
+                                confidence=1.0, timing_confidence=1.0, pitch_confidence=1.0))
+        events.sort(key=lambda event: event.start)
     transcription = BassTranscription(
         engine="synthetic-stand-in-NOT-auto-cdlc",
         source_path="original_synthetic.wav", sample_rate_hz=44100, notes=events
@@ -306,3 +310,12 @@ def test_cli_requires_bounded_paths(tmp_path):
     ])
     assert args.command == "evaluate"
     assert args.upstream_dir == tmp_path / "upstream"
+
+
+def test_phantom_note_before_first_entrance_fails(tmp_path: Path) -> None:
+    folder, _audio, truth = _make_fixture(tmp_path)
+    upstream = _upstream_fixture(tmp_path, truth, phantom=True)
+    scored = _run(folder, tmp_path, upstream=upstream)["engine_results"]["auto_cdlc"]
+    assert scored["fixture_verdict"] == "FAIL"
+    assert scored["false_positive_notes"] == 1
+    assert "FIRST_BASS_ONSET_OUT_OF_PHASE" in scored["failure_reasons"]
