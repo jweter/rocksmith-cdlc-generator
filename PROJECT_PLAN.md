@@ -248,13 +248,18 @@ memory, sensor failure and closed-job negatives. No model, private media,
 network changes or real-song performance tests. See
 `docs/engineering/job-tree-gpu-observability.md`, #796 slice 10.
 
-**Next highest-value musical proof:** Extend the existing #775 known-truth
-synthetic generator plus the existing benchmark evaluator, not a parallel scoring
-framework. Test true bass/guitar/drum mixtures, intentional stem processing
-delays, octave confusion, tuning/drop tuning, polyphony and off-score silence.
-Then separately admit a resource-safe local Bass separator and measure validated
-note precision/recall and onset accuracy under the same gates. Do not relax #612
-acceptance, owner approvals, or available-memory admission.
+**Synthetic known-truth benchmark list: complete (2026-12-18).** The existing
+#775 generator and evaluator were extended, not replaced: off-score silence
+(#869, merge commit ca92c99), stem delay/drift/tuning/octave/polyphonic
+interference (#870, merge commit 55e30a7) and the bass + guitar + drums mixture
+profile `bass-guitar-drums-mix-v1` with the `BASS_NOTE_FROM_NON_BASS_SOURCE`
+leakage gate (#871, merge commit 8807878, 2026-12-18 12:52 UTC). All are
+synthetic fixtures only; no real-song accuracy is claimed.
+
+**Next highest-value musical proof:** separately admit a resource-safe local
+Bass separator and measure validated note precision/recall and onset accuracy on
+the `mix` fixture under the same gates. Do not relax #612 acceptance, owner
+approvals, or available-memory admission.
 
 See `docs/engineering/evidence-first-audio-ideas-and-acceptance.md` for the
 ranked ten-slice backlog and independent fail-closed acceptance criteria. A
