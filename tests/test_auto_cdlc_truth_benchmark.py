@@ -38,18 +38,32 @@ def _upstream_fixture(
     omit_first: bool = False, beat_shift: float = 0.0,
     duration_shift: float = 0.0, phantom: bool = False,
     phantom_at: float | None = None,
+    time_scale: float = 1.0,
+    semitones: int = 0,
+    interference_every: int = 0,
 ):
     folder = tmp_path / "fake-upstream"
     folder.mkdir()
     notes = truth["bass_notes"][1:] if omit_first else truth["bass_notes"]
     events = [
         NoteEvent(
-            start=float(note["onset_seconds"]) + shift,
+            start=float(note["onset_seconds"]) * time_scale + shift,
             duration=max(0.01, float(note["duration_seconds"]) + duration_shift),
-            midi=int(note["midi"]) + (12 if octave and i % 3 == 0 else 0),
+            midi=int(note["midi"]) + semitones + (12 if octave and i % 3 == 0 else 0),
             confidence=1.0, timing_confidence=1.0, pitch_confidence=1.0,
         ) for i, note in enumerate(notes)
     ]
+    if interference_every:
+        events.extend(
+            NoteEvent(
+                start=float(note["onset_seconds"]) * time_scale + shift,
+                duration=float(note["duration_seconds"]),
+                midi=int(note["midi"]) + 7,
+                confidence=1.0, timing_confidence=1.0, pitch_confidence=1.0,
+            )
+            for i, note in enumerate(notes) if i % interference_every == 0
+        )
+        events.sort(key=lambda event: event.start)
     if phantom or phantom_at is not None:
         events.append(NoteEvent(start=6.0 if phantom_at is None else phantom_at, duration=0.2, midi=40,
                                 confidence=1.0, timing_confidence=1.0, pitch_confidence=1.0))
@@ -343,3 +357,53 @@ def test_small_onset_jitter_is_not_reported_as_off_score_silence(tmp_path: Path)
     scored = _run(folder, tmp_path, upstream=upstream)["engine_results"]["auto_cdlc"]
     assert scored["off_score_silence_notes"] == 0
     assert "BASS_NOTE_IN_OFF_SCORE_SILENCE" not in scored["failure_reasons"]
+
+
+def test_uniform_stem_delay_inside_tolerance_is_not_flagged(tmp_path: Path) -> None:
+    folder, _audio, truth = _make_fixture(tmp_path)
+    upstream = _upstream_fixture(tmp_path, truth, shift=0.05)
+    scored = _run(folder, tmp_path, upstream=upstream)["engine_results"]["auto_cdlc"]
+    assert scored["first_bass_onset_phase_seconds"] == pytest.approx(0.05, abs=0.002)
+    assert "FIRST_BASS_ONSET_OUT_OF_PHASE" not in scored["failure_reasons"]
+    assert "BASS_ABSOLUTE_ONSET_ERROR" not in scored["failure_reasons"]
+
+
+def test_uniform_stem_delay_past_tolerance_fails_on_absolute_clock(tmp_path: Path) -> None:
+    folder, _audio, truth = _make_fixture(tmp_path)
+    upstream = _upstream_fixture(tmp_path, truth, shift=0.10)
+    scored = _run(folder, tmp_path, upstream=upstream)["engine_results"]["auto_cdlc"]
+    assert scored["fixture_verdict"] == "FAIL"
+    assert "FIRST_BASS_ONSET_OUT_OF_PHASE" in scored["failure_reasons"]
+    assert "BASS_ABSOLUTE_ONSET_ERROR" in scored["failure_reasons"]
+
+
+def test_slow_stem_clock_drift_fails_even_when_note_matching_is_perfect(tmp_path: Path) -> None:
+    """A 0.3 percent stretch keeps every onset inside tolerance but drifts about 0.18 s per minute."""
+    folder, _audio, truth = _make_fixture(tmp_path)
+    upstream = _upstream_fixture(tmp_path, truth, time_scale=1.003)
+    scored = _run(folder, tmp_path, upstream=upstream)["engine_results"]["auto_cdlc"]
+    assert scored["note_f1"] == 1.0
+    assert scored["onset_mae_seconds"] <= 0.06
+    assert scored["fixture_verdict"] == "FAIL"
+    assert "BASS_ONSET_DRIFT" in scored["failure_reasons"]
+
+
+@pytest.mark.parametrize("semitones", [1, -2, -12])
+def test_whole_stem_mistuned_or_octave_dropped_fails(tmp_path: Path, semitones: int) -> None:
+    folder, _audio, truth = _make_fixture(tmp_path)
+    upstream = _upstream_fixture(tmp_path, truth, semitones=semitones)
+    scored = _run(folder, tmp_path, upstream=upstream)["engine_results"]["auto_cdlc"]
+    assert scored["fixture_verdict"] == "FAIL"
+    assert scored["note_f1"] < 0.90
+    assert "BASS_NOTE_F1_BELOW_0_90" in scored["failure_reasons"]
+
+
+def test_polyphonic_interference_on_every_third_note_fails(tmp_path: Path) -> None:
+    """A fifth added above every third note keeps every true note matched but adds 12 false positives."""
+    folder, _audio, truth = _make_fixture(tmp_path)
+    upstream = _upstream_fixture(tmp_path, truth, interference_every=3)
+    scored = _run(folder, tmp_path, upstream=upstream)["engine_results"]["auto_cdlc"]
+    assert scored["false_positive_notes"] == 12
+    assert scored["false_negative_notes"] == 0
+    assert scored["fixture_verdict"] == "FAIL"
+    assert "BASS_NOTE_F1_BELOW_0_90" in scored["failure_reasons"]
