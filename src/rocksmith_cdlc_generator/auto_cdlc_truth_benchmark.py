@@ -20,7 +20,8 @@ from .auto_cdlc_oracle import (
     read_upstream_midi,
     read_upstream_svl,
 )
-from .auto_cdlc_truth import KnownTruthError, PROFILE, verify_known_truth
+from .auto_cdlc_truth import KnownTruthError, PROFILE
+from .auto_cdlc_truth_mix import MIX_PROFILE, load_verified_truth
 from .beats import read_tempo_map
 from .benchmark import BenchmarkChart, BenchmarkNote, evaluate_chart
 from .build_identity import current_build_identity
@@ -58,6 +59,43 @@ def _off_score_silence_notes(
     )
 
 
+def _non_bass_leakage_notes(
+    source_notes: list[DiffNote],
+    predicted: list[DiffNote],
+    guitar_notes: list[DiffNote],
+    drum_onsets: list[float],
+) -> int:
+    """Count predicted bass notes that the guitar or the drums explain.
+
+    Only predictions the bass line does not explain are counted. A prediction is
+    leakage when it repeats a guitar note's pitch at the guitar's onset, or when
+    it is a stray onset on a drum hit with no bass onset beside it. Wrong-pitch
+    errors on a real bass onset stay ordinary false positives, so a plain octave
+    error is not mislabeled as the drums.
+    """
+    tolerance = _SILENCE_TOLERANCE_SECONDS
+    leaked = 0
+    for note in predicted:
+        if any(
+            s.midi == note.midi and abs(s.onset_seconds - note.onset_seconds) <= tolerance
+            for s in source_notes
+        ):
+            continue
+        from_guitar = any(
+            g.midi == note.midi and abs(g.onset_seconds - note.onset_seconds) <= tolerance
+            for g in guitar_notes
+        )
+        near_bass_onset = any(
+            abs(s.onset_seconds - note.onset_seconds) <= tolerance for s in source_notes
+        )
+        from_drums = not near_bass_onset and any(
+            abs(onset - note.onset_seconds) <= tolerance for onset in drum_onsets
+        )
+        if from_guitar or from_drums:
+            leaked += 1
+    return leaked
+
+
 def _grade(
     truth: dict[str, object],
     *,
@@ -74,10 +112,20 @@ def _grade(
         )
         for n in truth["bass_notes"]
     ]
+    guitar_notes = [
+        DiffNote(
+            onset_seconds=float(n["onset_seconds"]),
+            duration_seconds=float(n["duration_seconds"]),
+            midi=int(n["midi"]),
+        )
+        for n in truth.get("guitar_notes", [])
+    ]
+    drum_onsets = [float(h["onset_seconds"]) for h in truth.get("drum_hits", [])]
+    profile = str(truth.get("profile", PROFILE))
     duration = float(truth["duration_seconds"])
     def chart(notes: list[DiffNote]) -> BenchmarkChart:
         return BenchmarkChart(
-            case_id=PROFILE,
+            case_id=profile,
             arrangement="bass",
             audio_duration_seconds=duration,
             notes=[
@@ -103,11 +151,14 @@ def _grade(
     first_downbeat_phase = downbeats[0] - expected_downbeats[0] if downbeats else None
 
     off_score_silence = _off_score_silence_notes(source_notes, note_events)
+    leakage = _non_bass_leakage_notes(source_notes, note_events, guitar_notes, drum_onsets)
     reasons: list[str] = []
     if metrics.note_f1 < 0.90:
         reasons.append("BASS_NOTE_F1_BELOW_0_90")
     if off_score_silence:
         reasons.append("BASS_NOTE_IN_OFF_SCORE_SILENCE")
+    if leakage:
+        reasons.append("BASS_NOTE_FROM_NON_BASS_SOURCE")
     if first_note_phase is None or abs(first_note_phase) > 0.08:
         reasons.append("FIRST_BASS_ONSET_OUT_OF_PHASE")
     if metrics.onset_mae_seconds is None or metrics.onset_mae_seconds > 0.06:
@@ -134,6 +185,7 @@ def _grade(
         "false_positive_notes": metrics.false_positive_count,
         "false_negative_notes": metrics.false_negative_count,
         "off_score_silence_notes": off_score_silence,
+        "non_bass_leakage_notes": leakage,
         "first_bass_onset_phase_seconds": round(first_note_phase, 6) if first_note_phase is not None else None,
         "onset_mae_seconds": round(metrics.onset_mae_seconds, 6) if metrics.onset_mae_seconds is not None else None,
         "duration_mae_seconds": round(metrics.duration_mae_seconds, 6) if metrics.duration_mae_seconds is not None else None,
@@ -166,7 +218,7 @@ def _write_report(
             old = json.loads(out_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, ValueError) as exc:
             raise KnownTruthError("Refusing to overwrite unrelated content") from exc
-        if not isinstance(old, dict) or old.get("kind") != _KIND or old.get("profile") != PROFILE:
+        if not isinstance(old, dict) or old.get("kind") != _KIND or old.get("profile") not in (PROFILE, MIX_PROFILE):
             raise KnownTruthError("Refusing to overwrite unrelated content")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     temporary: Path | None = None
@@ -211,7 +263,7 @@ def run_known_truth_benchmark(
         project is not None and out_path.is_relative_to(project) and not out_path.is_relative_to(project / "review")
     ):
         raise KnownTruthError("Unsafe synthetic benchmark report destination")
-    wav_path, truth = verify_known_truth(fixture)
+    wav_path, truth = load_verified_truth(fixture)
     input_hashes: dict[str, str] = {
         "synthetic_audio": sha256_file(wav_path),
         "fixture_truth": sha256_file(fixture / "fixture.json"),
@@ -257,7 +309,7 @@ def run_known_truth_benchmark(
     report: dict[str, object] = {
         "schema_version": 1,
         "kind": _KIND,
-        "profile": PROFILE,
+        "profile": truth["profile"],
         "fixture_audio_integrity": "REGENERATED_AND_SHA256_MATCHED",
         "source_audio_sha256": truth["source_audio_sha256"],
         "comparison_verdict": "PASS" if all_ok else "FAIL",

@@ -20,6 +20,10 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     generate = commands.add_parser("generate", help="Create an original synthetic WAV and verified truth sidecar")
     generate.add_argument("--out-dir", type=Path, required=True)
+    generate.add_argument(
+        "--profile", choices=("sentinel", "mix"), default="sentinel",
+        help="sentinel: bass plus click (default). mix: the same bass inside guitar and drums.",
+    )
     compare = commands.add_parser("evaluate", help="Compare one or both engines to verified synthetic truth")
     compare.add_argument("--fixture-dir", type=Path, required=True)
     compare.add_argument("--upstream-dir", type=Path, help="Auto-cdlc .mid/.svl/diagnostico.json folder")
@@ -32,7 +36,12 @@ def main() -> None:
     args = build_parser().parse_args()
     try:
         if args.command == "generate":
-            audio, truth = generate_known_truth(args.out_dir)
+            if args.profile == "mix":
+                from .auto_cdlc_truth_mix import generate_mixed_truth
+
+                audio, truth = generate_mixed_truth(args.out_dir)
+            else:
+                audio, truth = generate_known_truth(args.out_dir)
             print(f"Synthetic audio: {audio}")
             print(f"Verified truth: {truth}")
             return
