@@ -37,6 +37,7 @@ def _upstream_fixture(
     *, shift: float = 0.0, octave: bool = False,
     omit_first: bool = False, beat_shift: float = 0.0,
     duration_shift: float = 0.0, phantom: bool = False,
+    phantom_at: float | None = None,
 ):
     folder = tmp_path / "fake-upstream"
     folder.mkdir()
@@ -49,8 +50,8 @@ def _upstream_fixture(
             confidence=1.0, timing_confidence=1.0, pitch_confidence=1.0,
         ) for i, note in enumerate(notes)
     ]
-    if phantom:
-        events.append(NoteEvent(start=6.0, duration=0.2, midi=40,
+    if phantom or phantom_at is not None:
+        events.append(NoteEvent(start=6.0 if phantom_at is None else phantom_at, duration=0.2, midi=40,
                                 confidence=1.0, timing_confidence=1.0, pitch_confidence=1.0))
         events.sort(key=lambda event: event.start)
     transcription = BassTranscription(
@@ -319,3 +320,26 @@ def test_phantom_note_before_first_entrance_fails(tmp_path: Path) -> None:
     assert scored["fixture_verdict"] == "FAIL"
     assert scored["false_positive_notes"] == 1
     assert "FIRST_BASS_ONSET_OUT_OF_PHASE" in scored["failure_reasons"]
+
+
+@pytest.mark.parametrize("phantom_at", [16.0, 27.8])
+def test_phantom_note_in_off_score_silence_fails_even_when_f1_stays_high(
+    tmp_path: Path, phantom_at: float
+) -> None:
+    """16.0 s is inside the mid-song silent gap and 27.8 s is after the last note."""
+    folder, _audio, truth = _make_fixture(tmp_path)
+    upstream = _upstream_fixture(tmp_path, truth, phantom_at=phantom_at)
+    scored = _run(folder, tmp_path, upstream=upstream)["engine_results"]["auto_cdlc"]
+    assert scored["false_positive_notes"] == 1
+    assert scored["note_f1"] >= 0.90
+    assert scored["off_score_silence_notes"] == 1
+    assert scored["fixture_verdict"] == "FAIL"
+    assert "BASS_NOTE_IN_OFF_SCORE_SILENCE" in scored["failure_reasons"]
+
+
+def test_small_onset_jitter_is_not_reported_as_off_score_silence(tmp_path: Path) -> None:
+    folder, _audio, truth = _make_fixture(tmp_path)
+    upstream = _upstream_fixture(tmp_path, truth, shift=0.03)
+    scored = _run(folder, tmp_path, upstream=upstream)["engine_results"]["auto_cdlc"]
+    assert scored["off_score_silence_notes"] == 0
+    assert "BASS_NOTE_IN_OFF_SCORE_SILENCE" not in scored["failure_reasons"]

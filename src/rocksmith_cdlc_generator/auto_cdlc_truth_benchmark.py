@@ -34,6 +34,30 @@ _KIND = "synthetic_known_truth_comparison_v1"
 _MAX_REPORT_BYTES = 1024 * 1024
 
 
+_SILENCE_TOLERANCE_SECONDS = 0.12
+
+
+def _off_score_silence_notes(
+    source_notes: list[DiffNote], predicted: list[DiffNote]
+) -> int:
+    """Count predicted onsets where the reference has no sounding note.
+
+    A silent gap, the lead-in or the tail after the last note must stay silent.
+    A single phantom note there barely moves note F1 on a long chart, so it gets
+    its own gate. Onsets within the onset tolerance of a reference note's span
+    are never counted, so ordinary timing jitter is not reported here.
+    """
+    spans = [
+        (n.onset_seconds - _SILENCE_TOLERANCE_SECONDS,
+         n.onset_seconds + n.duration_seconds + _SILENCE_TOLERANCE_SECONDS)
+        for n in source_notes
+    ]
+    return sum(
+        1 for n in predicted
+        if not any(low <= n.onset_seconds <= high for low, high in spans)
+    )
+
+
 def _grade(
     truth: dict[str, object],
     *,
@@ -78,9 +102,12 @@ def _grade(
     first_beat_phase = beats[0] - expected_beats[0] if beats else None
     first_downbeat_phase = downbeats[0] - expected_downbeats[0] if downbeats else None
 
+    off_score_silence = _off_score_silence_notes(source_notes, note_events)
     reasons: list[str] = []
     if metrics.note_f1 < 0.90:
         reasons.append("BASS_NOTE_F1_BELOW_0_90")
+    if off_score_silence:
+        reasons.append("BASS_NOTE_IN_OFF_SCORE_SILENCE")
     if first_note_phase is None or abs(first_note_phase) > 0.08:
         reasons.append("FIRST_BASS_ONSET_OUT_OF_PHASE")
     if metrics.onset_mae_seconds is None or metrics.onset_mae_seconds > 0.06:
@@ -106,6 +133,7 @@ def _grade(
         "note_f1": round(metrics.note_f1, 5),
         "false_positive_notes": metrics.false_positive_count,
         "false_negative_notes": metrics.false_negative_count,
+        "off_score_silence_notes": off_score_silence,
         "first_bass_onset_phase_seconds": round(first_note_phase, 6) if first_note_phase is not None else None,
         "onset_mae_seconds": round(metrics.onset_mae_seconds, 6) if metrics.onset_mae_seconds is not None else None,
         "duration_mae_seconds": round(metrics.duration_mae_seconds, 6) if metrics.duration_mae_seconds is not None else None,
