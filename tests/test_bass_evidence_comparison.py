@@ -328,3 +328,156 @@ def test_unavailable_readiness_never_claims_naive_false_pass_counter(setup):
     assert result["confidence_only_false_pass_audit"]["naive_would_pass_count_across_source_evaluations"] == 0
     assert result["confidence_only_false_pass_audit"]["independently_verified_note_count"] == 0
     assert result["source_results"]["original"]["naive_would_pass_count"] is None
+
+
+def _mixed_project(tmp_path: Path, *, stem_kind: str = "bass") -> tuple[Path, Path, Path]:
+    from rocksmith_cdlc_generator.auto_cdlc_truth_mix import generate_mixed_truth, render_stem_wav
+
+    fixture = tmp_path / "mix"
+    source, _ = generate_mixed_truth(fixture)
+    project = tmp_path / "project"
+    master = project / "audio" / "normalized.wav"
+    master.parent.mkdir(parents=True)
+    shutil.copyfile(source, master)
+    stem = project / "stems" / "bass.wav"
+    stem.parent.mkdir()
+    stem.write_bytes(source.read_bytes() if stem_kind == "mix" else render_stem_wav(stem_kind))
+    stem.with_suffix(".json").write_text(json.dumps({
+        "schema_version": 1, "instrument": "bass",
+        "source_sha256": sha256_file(master), "output_sha256": sha256_file(stem),
+        "engine": "synthetic-test", "model": "not-a-real-separator",
+    }), encoding="utf-8")
+    return fixture, project, project / "analysis" / "bass-source-comparison.json"
+
+
+@pytest.mark.parametrize("confident", [True, False])
+def test_mixed_fixture_joins_isolation_and_existing_note_gates(
+    tmp_path: Path, confident: bool,
+) -> None:
+    from rocksmith_cdlc_generator.auto_cdlc_truth_mix import load_verified_truth, MIX_PROFILE
+
+    fixture, project, out = _mixed_project(tmp_path)
+    _, truth = load_verified_truth(fixture)
+    calls: list[str] = []
+
+    def simulated(path: Path) -> BassTranscription:
+        calls.append(path.name)
+        return _fake_notes(path, truth, confident=confident)
+
+    result = compare_bass_evidence_sources(
+        fixture, project, out, execute=True, memory_probe=lambda: 12.0,
+        transcriber=simulated,
+    )
+    assert "bass.wav" in calls
+    assert result["fixture_profile"] == MIX_PROFILE
+    row = result["source_results"]["stem"]
+    isolation = row["synthetic_isolation_grade"]
+    notes = row["synthetic_note_grade"]
+    assert isolation["verdict"] == "PASS"
+    assert isolation["input_sha256"]["candidate_stem_wav"] == row["input_sha256"]
+    assert notes["fixture_verdict"] == ("PASS" if confident else "FAIL")
+    assert result["synthetic_stem_pipeline_verdict"] == ("PASS" if confident else "FAIL")
+    assert notes["note_precision"] == notes["note_recall"] == (1.0 if confident else 0.0)
+    assert notes["scope"] == "BASS_NOTES_ONLY_NO_BEAT_OR_GAMEPLAY"
+    assert "beat_f1" not in notes
+    assert row["source_isolation_proven"] is False
+    assert result["musical_acceptance"] == "NOT_PROVEN"
+    assert result["gameplay_acceptance"] == "NOT_PROVEN"
+
+
+def test_mixed_fixture_refuses_failed_isolation_even_with_perfect_simulated_notes(
+    tmp_path: Path,
+) -> None:
+    from rocksmith_cdlc_generator.auto_cdlc_truth_mix import load_verified_truth
+
+    fixture, project, out = _mixed_project(tmp_path, stem_kind="mix")
+    _, truth = load_verified_truth(fixture)
+    calls: list[str] = []
+
+    def simulated(path: Path) -> BassTranscription:
+        calls.append(path.name)
+        return _fake_notes(path, truth, confident=True)
+
+    report = compare_bass_evidence_sources(
+        fixture, project, out, execute=True, memory_probe=lambda: 12.0,
+        transcriber=simulated,
+    )
+    row = report["source_results"]["stem"]
+    assert row["synthetic_isolation_grade"]["verdict"] == "FAIL"
+    assert row["status"] == "UNQUALIFIED_SYNTHETIC_ISOLATION"
+    assert report["synthetic_stem_pipeline_verdict"] == "FAIL"
+    assert row["synthetic_note_grade"] is None
+    assert "bass.wav" not in calls
+
+
+def test_mixed_fixture_refuses_transcriber_hash_mismatch(tmp_path: Path) -> None:
+    from rocksmith_cdlc_generator.auto_cdlc_truth_mix import load_verified_truth
+
+    fixture, project, out = _mixed_project(tmp_path)
+    _, truth = load_verified_truth(fixture)
+
+    def simulated(path: Path) -> BassTranscription:
+        return _fake_notes(path, truth, confident=True).model_copy(
+            update={"source_sha256": "0" * 64}
+        )
+
+    report = compare_bass_evidence_sources(
+        fixture, project, out, execute=True, memory_probe=lambda: 12.0,
+        transcriber=simulated,
+    )
+    row = report["source_results"]["stem"]
+    assert row["synthetic_isolation_grade"]["verdict"] == "PASS"
+    assert row["status"] == "UNQUALIFIED"
+    assert row["reason"] == "TRANSCRIPTION_INPUT_HASH_UNPROVEN"
+    assert report["synthetic_stem_pipeline_verdict"] == "BLOCKED"
+    assert row["synthetic_note_grade"] is None
+
+
+def test_mixed_fixture_rejects_confident_but_late_note_entrance(tmp_path: Path) -> None:
+    from rocksmith_cdlc_generator.auto_cdlc_truth_mix import load_verified_truth
+
+    fixture, project, out = _mixed_project(tmp_path)
+    _, truth = load_verified_truth(fixture)
+
+    def simulated(path: Path) -> BassTranscription:
+        original = _fake_notes(path, truth, confident=True)
+        return original.model_copy(update={
+            "notes": [note.model_copy(update={"start": note.start + 0.2}) for note in original.notes]
+        })
+
+    report = compare_bass_evidence_sources(
+        fixture, project, out, execute=True, memory_probe=lambda: 12.0,
+        transcriber=simulated,
+    )
+    row = report["source_results"]["stem"]
+    assert row["synthetic_isolation_grade"]["verdict"] == "PASS"
+    assert row["synthetic_note_grade"]["fixture_verdict"] == "FAIL"
+    assert "FIRST_BASS_ONSET_OUT_OF_PHASE" in row["synthetic_note_grade"]["failure_reasons"]
+    assert report["synthetic_stem_pipeline_verdict"] == "FAIL"
+
+
+@pytest.mark.parametrize(("verdict", "exit_code"), [("PASS", 0), ("FAIL", 2), ("BLOCKED", 2)])
+def test_mixed_cli_exit_tracks_joint_stem_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, verdict: str, exit_code: int,
+) -> None:
+    import sys
+    from rocksmith_cdlc_generator import bass_evidence_comparison_cli as cli
+
+    # The original mix may score successfully while the stem fails; an opted-in
+    # mixed pipeline must use the joint stem verdict, not the legacy comparison exit.
+    def simulated(*args: object, **kwargs: object) -> dict:
+        return {
+            "comparison_verdict": "COMPARISON_SCORED",
+            "source_results": {},
+            "synthetic_stem_pipeline_verdict": verdict,
+        }
+
+    monkeypatch.setattr(cli, "compare_bass_evidence_sources", simulated)
+    monkeypatch.setattr(sys, "argv", [
+        "cdlc-bass-evidence-compare", "--fixture-dir", str(tmp_path),
+        "--project-dir", str(tmp_path), "--out", str(tmp_path / "result.json"),
+        "--execute",
+    ])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == exit_code
