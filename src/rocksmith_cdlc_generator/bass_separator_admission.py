@@ -7,6 +7,7 @@ separate explicit user-authorized operation with its own resource gate.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import importlib.util
 import math
 from pathlib import Path
 import re
@@ -68,6 +69,7 @@ def inspect_bass_separator_readiness(
     expected_model_sha256: str | None = None,
     model_rights_confirmed: bool = False,
     memory_probe=None,
+    runtime: str = "audio-separator",
 ) -> BassSeparatorReadiness:
     """Inspect explicit model and local input with no execution or filesystem writes.
 
@@ -135,8 +137,16 @@ def inspect_bass_separator_readiness(
     details["model_sha256"] = expected_model_sha256
     if not model_rights_confirmed:
         return blocked("MODEL_LICENSE_CONFIRMATION_REQUIRED", **details)
-    if shutil.which("audio-separator") is None:
-        return blocked("AUDIO_SEPARATOR_NOT_INSTALLED", **details)
+    if runtime == "audio-separator":
+        if shutil.which("audio-separator") is None:
+            return blocked("AUDIO_SEPARATOR_NOT_INSTALLED", **details)
+    elif runtime == "onnx-demucs":
+        if not model_filename.lower().endswith(".onnx"):
+            return blocked("ONNX_DEMUCS_REQUIRES_ONNX_MODEL", **details)
+        if importlib.util.find_spec("onnxruntime") is None:
+            return blocked("ONNXRUNTIME_NOT_INSTALLED", **details)
+    else:
+        return blocked("UNKNOWN_SEPARATOR_RUNTIME", **details)
     bundle = inspect_cached_model_bundle(
         model_folder, model_manifest_path,
         model_filename=model_filename, expected_model_sha256=expected_model_sha256,

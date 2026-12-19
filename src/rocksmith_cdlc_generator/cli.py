@@ -132,6 +132,7 @@ def build_parser() -> argparse.ArgumentParser:
     separate_bass.add_argument("--confirm-model-rights", action="store_true", help="Explicit confirmation of acceptable model license/rights")
     separate_bass.add_argument("--execute", action="store_true", help="Opt in to short, resource-gated local model execution (default is read-only)")
     separate_bass.add_argument("--timeout", type=int, default=240, help="Model process timeout in seconds (30–900)")
+    separate_bass.add_argument("--engine", choices=["audio-separator", "onnx-demucs"], default="audio-separator", help="Local runtime: the audio-separator CLI, or a pinned HT-Demucs .onnx file run on the CPU with onnxruntime")
 
     transcribe = sub.add_parser("transcribe-bass", help="Transcribe bass note events")
     transcribe.add_argument("project", type=Path)
@@ -359,6 +360,7 @@ def main() -> None:
             model_manifest_path=args.model_manifest,
             expected_model_sha256=args.model_sha256,
             model_rights_confirmed=args.confirm_model_rights,
+            runtime=args.engine,
         )
         print(json.dumps(readiness.public_dict(), sort_keys=True, indent=2))
         if not args.execute:
@@ -372,7 +374,7 @@ def main() -> None:
                 model_manifest_path=args.model_manifest,
                 expected_model_sha256=args.model_sha256,
                 model_rights_confirmed=args.confirm_model_rights, execute=True,
-                timeout_seconds=args.timeout,
+                timeout_seconds=args.timeout, engine=args.engine,
             )
         except StemSeparationError as exc:
             # Codes are private-path-free and never contain model stderr.
