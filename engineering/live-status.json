@@ -1,7 +1,14 @@
 {
   "schema_version": 1,
   "repository": "jweter/rocksmith-cdlc-generator",
-  "open_pull_requests": [],
+  "open_pull_requests": [
+    {
+      "number": 880,
+      "draft": false,
+      "head": "chatgpt/ext05-versioned",
+      "base": "main"
+    }
+  ],
   "open_issue_numbers": [
     46,
     193,
@@ -19,7 +26,17 @@
     562,
     563,
     564,
-    569
+    569,
+    612,
+    693,
+    745,
+    747,
+    769,
+    772,
+    787,
+    796,
+    847,
+    866
   ],
   "product_reality": {
     "packaged_windows_app": "PENDING",
