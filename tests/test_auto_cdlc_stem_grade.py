@@ -222,6 +222,16 @@ def test_wrong_length_silent_and_unreadable_stems_are_refused(
         grade_bass_stem(fixture_dir, tmp_path / "missing.wav")
 
 
+def test_a_truncated_payload_with_an_intact_header_is_refused(
+    fixture_dir: Path, stems: dict[str, array], tmp_path: Path
+) -> None:
+    whole = _write(tmp_path / "bass.wav", stems["bass"])
+    cut = tmp_path / "cut.wav"
+    cut.write_bytes(whole.read_bytes()[:-SAMPLE_RATE * 2])  # drop the last second
+    with pytest.raises(StemGradeError, match="truncated"):
+        grade_bass_stem(fixture_dir, cut)
+
+
 def test_the_original_fixture_and_edited_truth_are_refused(
     fixture_dir: Path, stems: dict[str, array], tmp_path: Path
 ) -> None:

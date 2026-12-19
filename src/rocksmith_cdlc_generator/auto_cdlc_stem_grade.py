@@ -71,7 +71,12 @@ def read_stem(path: Path, *, frames: int) -> array:
                 raise StemGradeError(
                     f"Candidate stem has {audio.getnframes()} frames; the fixture has {frames}"
                 )
-            return _pcm(audio.readframes(frames))
+            payload = audio.readframes(frames)
+            if len(payload) != frames * 2:
+                raise StemGradeError(
+                    f"Candidate stem is truncated: {len(payload) // 2} of {frames} frames decode"
+                )
+            return _pcm(payload)
     except (wave.Error, EOFError, OSError) as exc:
         raise StemGradeError("Candidate stem is not a readable PCM WAV file") from exc
 
