@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .beat_quality import review_tempo_map
 from .beat_trackers import create_beat_tracker
+from .beat_grid_tail import active_audio_end_seconds, extend_to_audio_end
 from .beats import write_beats_csv, write_tempo_map
 
 
@@ -16,7 +17,7 @@ def analyze_project_tempo(project_dir: Path, *, engine: str = "librosa") -> dict
         )
 
     tracker = create_beat_tracker(engine)
-    tempo_map = tracker.analyze(audio)
+    tempo_map = extend_to_audio_end(tracker.analyze(audio), active_audio_end_seconds(audio))
     analysis_dir = project_dir / "analysis"
     tempo_path = analysis_dir / "tempo_map.json"
     beats_path = analysis_dir / "beats.csv"

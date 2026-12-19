@@ -194,6 +194,12 @@ bass_confidence_false_pass_audit:
   source_privacy: "Synthetic known truth and aggregate private project JSON only, no audio or private paths in Git"
   next: "Measure real approved source separation quality and actual independent Bass pitch/onset F1 without relaxing controls"
 
+beat_grid_recording_end:
+  tracking_issues: [884]
+  state: "UAT-010 click ending ~5 s early: tail beats appended at the recent tempo to the audible end, flagged inferred"
+  authority: "Inferred beats have zero confidence, never move detected beats, and are not phase evidence"
+  limitations: "Assumes the recent tempo holds; tempo changes in the tail and 24-bit audio are not handled; not yet proven in the desktop click preview"
+
 repeated_riff_phase_ambiguity:
   tracking_issues: [455, 612, 796]
   implementation_pr: 805

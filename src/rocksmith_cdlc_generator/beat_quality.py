@@ -15,11 +15,14 @@ class BeatGridReview(BaseModel):
     mean_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     interval_cv: float | None = Field(default=None, ge=0.0)
     largest_interval_deviation_ms: float | None = Field(default=None, ge=0.0)
+    inferred_tail_beats: int = Field(default=0, ge=0)
     warnings: list[str] = Field(default_factory=list)
 
 
 def review_tempo_map(tempo_map: TempoMap) -> BeatGridReview:
-    beats = tempo_map.beats
+    all_beats = tempo_map.beats
+    beats = [b for b in all_beats if not b.inferred]
+    inferred = len(all_beats) - len(beats)
     warnings: list[str] = []
     if len(beats) < 2:
         return BeatGridReview(
@@ -44,10 +47,15 @@ def review_tempo_map(tempo_map: TempoMap) -> BeatGridReview:
         )
     if confidence < 0.35:
         warnings.append(f"Mean beat salience confidence is low ({confidence:.2f}).")
+    if inferred:
+        warnings.append(
+            f"{inferred} tail beats after the last detected beat are inferred at the recent tempo, not detected."
+        )
 
     return BeatGridReview(
         status="WARNING" if warnings else "PASS",
         beat_count=len(beats),
+        inferred_tail_beats=inferred,
         median_bpm=tempo_map.median_bpm,
         mean_confidence=confidence,
         interval_cv=interval_cv,

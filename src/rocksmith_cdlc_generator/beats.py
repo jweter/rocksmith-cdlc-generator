@@ -15,6 +15,7 @@ class BeatEvent(BaseModel):
     bpm: float = Field(gt=0.0)
     confidence: float = Field(ge=0.0, le=1.0)
     is_downbeat: bool = False
+    inferred: bool = False  # appended at the recent tempo past the last detected beat
 
 
 class TempoMap(BaseModel):
