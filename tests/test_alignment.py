@@ -235,3 +235,84 @@ def test_stale_or_forged_periodic_phase_cannot_inflate_trust_on_reload() -> None
     tampered["equivalent_phase_candidates"] = 1
     with pytest.raises(ValueError, match="phase ambiguity flag"):
         AlignmentReport.model_validate(tampered)
+
+
+def _long_source(beats: int, step: float = 0.5) -> ImportedSource:
+    return _source().model_copy(
+        update={
+            "tracks": [
+                _source().tracks[0].model_copy(
+                    update={
+                        "notes": [
+                            SourceNoteEvent(
+                                start_seconds=i * step,
+                                duration_seconds=step / 2,
+                                midi=40,
+                                import_confidence=1.0,
+                            )
+                            for i in range(beats)
+                        ]
+                    }
+                )
+            ]
+        }
+    )
+
+
+def test_beat_tracker_jitter_cannot_pick_a_late_start_beat() -> None:
+    # Regression for the 13.9 s shift: a 120 BPM score against a ~161 BPM recording
+    # whose beat tracker jitters. The window at beat 32 happens to be the cleanest, so
+    # picking the lowest score moved every instrument 32 beats (8 bars) late, although
+    # the score only fits the recording from the start. Jitter-sized score differences
+    # must not decide; the start that keeps the most of the score inside the recording
+    # does, and the result stays flagged ambiguous.
+    interval = 0.3715
+    times = []
+    t = 0.6
+    for i in range(408):
+        times.append(t)
+        wobble = 0.0 if 32 <= i <= 50 else 0.004 * (1 if i % 2 else -1) * interval
+        t += interval + wobble
+    beats = [
+        BeatEvent(time=x, beat=i % 4 + 1, measure=i // 4 + 1, bpm=161.5, confidence=0.1,
+                  is_downbeat=i % 4 == 0)
+        for i, x in enumerate(times)
+    ]
+    report = align_source_to_tempo_map(
+        _long_source(417), TempoMap(engine="synthetic", beats=beats),
+        source_path=Path("bass.json"), track_index=2, anchor_stride_beats=8,
+    )
+    assert report.audio_beat_start_index == 0
+    assert report.phase_ambiguous is True
+    assert any("REPEATED_PHASE_AMBIGUITY" in w for w in report.warnings)
+
+
+def test_a_clearly_different_intro_still_wins_over_the_coverage_tie_break() -> None:
+    # A real intro at a different tempo is distinguished by far more than the jitter
+    # band, so the coverage preference must not override it (the existing intro test
+    # relies on the same property).
+    intro = [
+        BeatEvent(time=0.10 + i * 0.65, beat=i % 4 + 1, measure=1, bpm=92.3, confidence=0.8)
+        for i in range(4)
+    ]
+    base = intro[-1].time + 0.65
+    body = [
+        BeatEvent(time=base + i * 0.5, beat=i % 4 + 1, measure=i // 4 + 2, bpm=120.0, confidence=0.8)
+        for i in range(40)
+    ]
+    report = align_source_to_tempo_map(
+        _source(), TempoMap(engine="synthetic", beats=intro + body),
+        source_path=Path("bass.json"), track_index=2, anchor_stride_beats=4,
+    )
+    assert report.audio_beat_start_index == 4
+
+
+def test_reports_from_the_jitter_selected_start_method_are_no_longer_current() -> None:
+    report = align_source_to_tempo_map(
+        _source(), _tempo_map(), source_path=Path("bass.json"), track_index=2,
+        anchor_stride_beats=4,
+    )
+    payload = report.model_dump(mode="json")
+    payload["method"] = "beat-grid-piecewise-linear-v7"
+    with pytest.raises(ValueError):
+        type(report).model_validate(payload)
