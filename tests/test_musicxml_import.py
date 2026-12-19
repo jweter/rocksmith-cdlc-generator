@@ -261,3 +261,84 @@ def test_a_notation_only_articulation_is_kept_on_the_tablature_twin(tmp_path: Pa
     assert (first.midi, first.string_index, first.fret) == (33, 1, 0)
     assert "staccato" in first.techniques
     assert "staccato" not in second.techniques
+
+
+def _bass_part(measures: str) -> str:
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Electric Bass</part-name><midi-instrument id="P1-I1"><midi-program>34</midi-program></midi-instrument></score-part></part-list>
+  <part id="P1">{measures}</part>
+</score-partwise>
+"""
+
+
+def _note(step: str, duration: int) -> str:
+    return f"<note><pitch><step>{step}</step><octave>2</octave></pitch><duration>{duration}</duration></note>"
+
+
+FOUR_BARS_STATED_ONCE = _bass_part(
+    '<measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>'
+    '<direction><sound tempo="120"/></direction>'
+    + _note("E", 2) + _note("G", 2) + "</measure>"
+    + '<measure number="2">' + _note("A", 1) + _note("B", 1) + _note("C", 2) + "</measure>"
+    + '<measure number="3">' + _note("D", 4) + "</measure>"
+    + '<measure number="4">' + _note("E", 4) + "</measure>"
+)
+
+
+def test_a_meter_stated_once_still_yields_one_bar_start_per_measure(tmp_path: Path) -> None:
+    path = tmp_path / "four_bars.musicxml"
+    path.write_text(FOUR_BARS_STATED_ONCE, encoding="utf-8")
+    imported = import_musicxml(path)
+    # 120 BPM, 4/4 => a bar is exactly 2.0 s; four bars must be four bar starts, not one.
+    assert [round(item.time_seconds, 3) for item in imported.time_signatures] == [0.0, 2.0, 4.0, 6.0]
+    assert {(item.numerator, item.denominator) for item in imported.time_signatures} == {(4, 4)}
+
+
+def test_every_imported_note_carries_its_bar_and_beat(tmp_path: Path) -> None:
+    path = tmp_path / "four_bars.musicxml"
+    path.write_text(FOUR_BARS_STATED_ONCE, encoding="utf-8")
+    notes = import_musicxml(path).tracks[0].notes
+    assert [(note.measure, note.beat) for note in notes] == [
+        (1, 1.0),
+        (1, 3.0),
+        (2, 1.0),
+        (2, 2.0),
+        (2, 3.0),
+        (3, 1.0),
+        (4, 1.0),
+    ]
+
+
+def test_a_mid_song_meter_change_is_followed_in_bars_and_beat_units(tmp_path: Path) -> None:
+    xml = _bass_part(
+        '<measure number="1"><attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>'
+        '<direction><sound tempo="120"/></direction>'
+        + _note("E", 8) + "</measure>"
+        + '<measure number="2"><attributes><time><beats>6</beats><beat-type>8</beat-type></time></attributes>'
+        + _note("A", 2) + _note("B", 2) + _note("C", 2) + "</measure>"
+        + '<measure number="3">' + _note("D", 6) + "</measure>"
+    )
+    path = tmp_path / "meter_change.musicxml"
+    path.write_text(xml, encoding="utf-8")
+    imported = import_musicxml(path)
+    assert [(item.numerator, item.denominator) for item in imported.time_signatures] == [
+        (4, 4),
+        (6, 8),
+        (6, 8),
+    ]
+    # In 6/8 the beat unit is the eighth note, so a quarter-note step is two beats.
+    assert [(note.measure, note.beat) for note in imported.tracks[0].notes] == [
+        (1, 1.0),
+        (2, 1.0),
+        (2, 3.0),
+        (2, 5.0),
+        (3, 1.0),
+    ]
+
+
+def test_bar_numbers_survive_dropping_notation_duplicates(tmp_path: Path) -> None:
+    path = tmp_path / "two_staff.musicxml"
+    path.write_text(TWO_STAFF_BASS_XML, encoding="utf-8")
+    notes = import_musicxml(path).tracks[0].notes
+    assert notes and all(note.measure == 1 and note.beat is not None for note in notes)

@@ -200,6 +200,12 @@ beat_grid_recording_end:
   authority: "Inferred beats have zero confidence, never move detected beats, and are not phase evidence"
   limitations: "Assumes the recent tempo holds; tempo changes in the tail and 24-bit audio are not handled; not yet proven in the desktop click preview"
 
+imported_note_bar_numbers:
+  tracking_issues: [884]
+  state: "UAT-013 one-bar display: MusicXML import records a time-signature event at every measure and gives each note its bar and beat"
+  authority: "Display and bar-map evidence only; does not change note timing, alignment or trust"
+  limitations: "Bars follow file order (pickup is bar 1, repeats not expanded); Guitar Pro, MIDI and printed-notation notes still carry no per-note bar and beat; not yet confirmed on the owner real-song import"
+
 repeated_riff_phase_ambiguity:
   tracking_issues: [455, 612, 796]
   implementation_pr: 805
