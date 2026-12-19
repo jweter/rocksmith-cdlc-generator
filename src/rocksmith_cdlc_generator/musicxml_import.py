@@ -32,6 +32,8 @@ class _RawNote:
     fret: int | None
     techniques: list[str]
     staff: str | None = None
+    measure: int | None = None
+    beat: float | None = None
 
 
 def _local(tag: str) -> str:
@@ -277,9 +279,14 @@ def _collect_part(
     string_count = len(tuning) if tuning else None
     divisions = 1
     absolute_q = 0.0
+    current_meter: tuple[int, int] | None = None
+    measure_number = 0
+    last_measure_start_q: float | None = None
 
     for measure in _children(part, "measure"):
+        measure_number += 1
         cursor_q = absolute_q
+        measure_start_q = absolute_q
         max_q = absolute_q
         previous_note_start = cursor_q
         attributes = _child(measure, "attributes")
@@ -293,9 +300,17 @@ def _collect_part(
             beats = _text(time_node, "beats")
             beat_type = _text(time_node, "beat-type")
             if beats and beat_type and beats.isdigit() and beat_type.isdigit():
-                signatures.append((cursor_q, int(beats), int(beat_type)))
+                current_meter = (int(beats), int(beat_type))
             elif beats or beat_type:
                 warnings.append("Complex MusicXML time signature was not expanded")
+        # Every measure start is recorded, not only the ones that change the meter, so the
+        # bar map survives a score that states 4/4 once at the top (the Guitar Pro importer
+        # already records every measure header). Without this a whole song became one bar.
+        if current_meter is not None and (
+            last_measure_start_q is None or measure_start_q > last_measure_start_q + 1e-9
+        ):
+            signatures.append((measure_start_q, current_meter[0], current_meter[1]))
+            last_measure_start_q = measure_start_q
 
         for element in measure:
             name = _local(element.tag)
@@ -363,6 +378,12 @@ def _collect_part(
                         warnings.append(
                             f"Out-of-range MusicXML string number {xml_string} was ignored"
                         )
+                beat_in_measure: float | None = None
+                if current_meter is not None:
+                    # Beats are counted in the written beat unit (the denominator), 1-based.
+                    beat_in_measure = round(
+                        1.0 + max(0.0, start_q - measure_start_q) * current_meter[1] / 4.0, 6
+                    )
                 raw_notes.append(
                     _RawNote(
                         start_q,
@@ -373,6 +394,8 @@ def _collect_part(
                         fret,
                         techniques,
                         _text(element, "staff"),
+                        measure_number,
+                        beat_in_measure,
                     )
                 )
                 if not is_chord:
@@ -457,6 +480,8 @@ def import_musicxml(
             string_index=note.string_index,
             fret=note.fret,
             techniques=note.techniques,
+            measure=note.measure,
+            beat=note.beat,
             import_confidence=1.0,
             trust_class=SourceTrustClass.symbolic_unverified,
             review_required=False,

@@ -26,4 +26,10 @@ MusicXML becomes the third symbolic input path after MIDI and Guitar Pro while s
 
 A part that carries both a notation staff and a tablature staff lists every note twice in the XML. The importer reads the `<staff>` of each note and, when some staff of the part carries string/fret data, drops a note on a staff with none only if a tablature-staff note has the exact same start, duration and pitch. Techniques found only on the dropped copy (for example a staccato) are merged into its tablature twin. Notes with no tablature twin are kept, parts without any tablature staff are untouched, and the import warns with the number of dropped notes.
 
-Limits: two intentionally doubled unison notes across staves of a tablature part would be merged, and the cause was inferred from the data pattern of the owner's real-song project (every Bass event present twice, half with string/fret) because the original MusicXML was not retained; it must be confirmed on the next real import of that song. Measure and beat numbers are still not populated on imported notes.
+Limits: two intentionally doubled unison notes across staves of a tablature part would be merged, and the cause was inferred from the data pattern of the owner's real-song project (every Bass event present twice, half with string/fret) because the original MusicXML was not retained; it must be confirmed on the next real import of that song.
+
+## Amendment (2026-12-19, #884 UAT-013): bar numbers
+
+The importer now records a time-signature event at the start of every measure, carrying forward the last stated meter, instead of only where a score restates its meter. A score that says 4/4 once at the top used to yield a single signature event, which the bar map showed as one bar for the whole song; the Guitar Pro importer already recorded every measure header. Each imported note also carries its 1-based measure number (measure order in the file) and its beat within the measure, counted in the written beat unit (the denominator), so 6/8 counts eighths. Empty measures that do not advance time add no event.
+
+Limits: measure numbers are file order, so a pickup measure is bar 1 rather than 0; repeats and endings are not expanded, so bars follow the written order; a measure whose meter is a complex or interchangeable signature keeps the previous meter and the existing warning.
