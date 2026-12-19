@@ -46,7 +46,7 @@ acceptance; existing score and timing authority is preserved.
 | EXT-02 isolated local Auto-CDLC environment | OWNER_GATED | `auto_cdlc_readiness.py`, `auto_cdlc_doctor_cli.py` (readiness only) | The upstream Python 3.13 model environment is deliberately not imported; installing it is a package install and a heavy-model decision, and this laptop has about 3 GiB free RAM against a 7 GiB gate. |
 | EXT-03 shared private benchmark corpus | PARTIAL | Same as CAN-01 to CAN-06 | Tracked there. |
 | EXT-04 head-to-head benchmark on identical recordings | SYNTHETIC_ONLY | #775 benchmark scores upstream and our output on the original sample clock | No real recording. Needs CAN-07. |
-| EXT-05 versioned interchangeable engine interface with provenance and fail-closed errors | PARTIAL | `BassStemSeparator` protocol in `stems.py` (audio-separator and, with #877, ONNX HT-Demucs); `benchmark_adapters.py` | No versioned interface for the transcription engines. Next slice after CAN-06. |
+| EXT-05 versioned interchangeable engine interface with provenance and fail-closed errors | PARTIAL | `BassStemSeparator` protocol in `stems.py` (audio-separator and, with #877, ONNX HT-Demucs); `benchmark_adapters.py` | Opt-in version-one transcription boundary (transcribe_checked) validates engine identity, schema and source hash. Production adapter integration and real-engine acceptance remain. |
 | EXT-06 optional Auto-CDLC adapter, independently validated | PARTIAL | Offline artifact adapter for `.mid`, `.svl` and `diagnostico.json`; opt-in `cdlc-auto-cdlc-run`; guarded `build-psarc` backend (#771) | Real-run acceptance, authenticated upstream input and output provenance and real Windows and Wwise acceptance remain for #772. |
 | EXT-07 compare MDX and Demucs, select separation by evidence | PARTIAL | `bass_model_candidates.py` model-card comparison; stem grader (#873); ONNX HT-Demucs engine (#877) | Nothing has been run. Next: run the approved model on the synthetic mixture and grade it once onnxruntime is installed and RAM allows. |
 | EXT-08 reconcile pYIN and CREPE and other note candidates, octave-correct matching | PARTIAL | Octave-correct note F1 in the synthetic benchmark; pYIN transcription in `transcription.py` | No CREPE, no candidate reconciliation. |
@@ -66,7 +66,7 @@ acceptance; existing score and timing authority is preserved.
 ## Order of work
 
 1. CAN-06 frozen split assigner (code implemented; needs the real family list from CAN-01).
-2. EXT-05 versioned engine interface (#880, ChatGPT) and EXT-01 upstream audit document (this change).
+2. EXT-05 checked transcription boundary integration (#880 merged) and EXT-01 upstream audit document (this change).
 3. CAN-01, CAN-02 and CAN-05 sanitized inventory counts, run on the owner's machine.
 4. CAN-03 and CAN-04 extraction and normalization for one Tier A Bass, Lead and Rhythm song.
 5. EXT-07 first graded run of the approved Bass separator on the synthetic mixture.
