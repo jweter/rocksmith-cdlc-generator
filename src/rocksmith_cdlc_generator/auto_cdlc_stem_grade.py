@@ -22,6 +22,8 @@ real recordings, separator model quality, or Rocksmith gameplay.
 from __future__ import annotations
 
 from array import array
+from hashlib import sha256
+from io import BytesIO
 import json
 from math import log10, sqrt
 from operator import mul
@@ -40,7 +42,7 @@ MIN_REST_SECONDS = 0.5
 REST_GUARD_SECONDS = 0.12  # the same tolerance the off-score silence gate allows
 MAX_STEM_BYTES = 16 * 1024 * 1024
 _DB_CAP = 100.0
-_REPORT_SCHEMA = "rocksmith-bass-stem-grade/v1"
+_REPORT_SCHEMA = "rocksmith-bass-stem-grade/v2"
 
 
 class StemGradeError(KnownTruthError):
@@ -55,13 +57,15 @@ def _pcm(data: bytes) -> array:
     return samples
 
 
-def read_stem(path: Path, *, frames: int) -> array:
-    """Read a mono 16-bit WAV on the fixture clock; refuse anything else."""
+def _read_stem_snapshot(path: Path, *, frames: int) -> tuple[array, str]:
+    """Decode and hash the same bounded WAV byte snapshot."""
     path = Path(path).expanduser().resolve()
     try:
-        if path.stat().st_size > MAX_STEM_BYTES:
+        with path.open("rb") as handle:
+            raw = handle.read(MAX_STEM_BYTES + 1)
+        if len(raw) > MAX_STEM_BYTES:
             raise StemGradeError("Candidate stem is larger than the 16 MiB bound")
-        with wave.open(str(path), "rb") as audio:
+        with wave.open(BytesIO(raw), "rb") as audio:
             layout = (audio.getnchannels(), audio.getsampwidth(), audio.getframerate())
             if layout != (1, 2, SAMPLE_RATE):
                 raise StemGradeError(
@@ -76,9 +80,15 @@ def read_stem(path: Path, *, frames: int) -> array:
                 raise StemGradeError(
                     f"Candidate stem is truncated: {len(payload) // 2} of {frames} frames decode"
                 )
-            return _pcm(payload)
+            return _pcm(payload), sha256(raw).hexdigest()
     except (wave.Error, EOFError, OSError) as exc:
         raise StemGradeError("Candidate stem is not a readable PCM WAV file") from exc
+
+
+def read_stem(path: Path, *, frames: int) -> array:
+    """Read a mono 16-bit WAV on the fixture clock; refuse anything else."""
+    samples, _digest = _read_stem_snapshot(path, frames=frames)
+    return samples
 
 
 def _dot(a: array, b: array) -> float:
@@ -138,11 +148,13 @@ def grade_bass_stem(fixture_dir: Path, stem_path: Path) -> dict[str, object]:
     _wav, truth = load_verified_truth(fixture_dir)
     if truth.get("profile") != MIX_PROFILE:
         raise StemGradeError(f"Stem grading needs the {MIX_PROFILE} fixture")
-    reference = {
-        name: _pcm_from_wav(render_stem_wav(name))
-        for name in ("bass", "guitar", "drums")
+    reference_wavs = {
+        name: render_stem_wav(name) for name in ("bass", "guitar", "drums")
     }
-    candidate = read_stem(stem_path, frames=len(reference["bass"]))
+    reference = {name: _pcm_from_wav(wav) for name, wav in reference_wavs.items()}
+    candidate, candidate_digest = _read_stem_snapshot(
+        stem_path, frames=len(reference["bass"])
+    )
     if not _dot(candidate, candidate):
         raise StemGradeError("Candidate stem is silent")
 
@@ -203,6 +215,16 @@ def grade_bass_stem(fixture_dir: Path, stem_path: Path) -> dict[str, object]:
         "schema": _REPORT_SCHEMA,
         "profile": MIX_PROFILE,
         "scope": "SYNTHETIC_FIXTURE_ONLY",
+        "input_sha256": {
+            "fixture_wav": truth["source_audio_sha256"],
+            "fixture_truth_canonical_json": sha256(
+                json.dumps(truth, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest(),
+            "candidate_stem_wav": candidate_digest,
+        },
+        "reference_stem_sha256": {
+            name: sha256(wav).hexdigest() for name, wav in reference_wavs.items()
+        },
         "separator_model_quality_proven": False,
         "real_song_accuracy_proven": False,
         "si_sdr_db": round(si_sdr, 2),
@@ -220,9 +242,7 @@ def grade_bass_stem(fixture_dir: Path, stem_path: Path) -> dict[str, object]:
 
 
 def _pcm_from_wav(data: bytes) -> array:
-    import io
-
-    with wave.open(io.BytesIO(data), "rb") as audio:
+    with wave.open(BytesIO(data), "rb") as audio:
         return _pcm(audio.readframes(audio.getnframes()))
 
 
