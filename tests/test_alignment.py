@@ -305,3 +305,14 @@ def test_a_clearly_different_intro_still_wins_over_the_coverage_tie_break() -> N
         source_path=Path("bass.json"), track_index=2, anchor_stride_beats=4,
     )
     assert report.audio_beat_start_index == 4
+
+
+def test_reports_from_the_jitter_selected_start_method_are_no_longer_current() -> None:
+    report = align_source_to_tempo_map(
+        _source(), _tempo_map(), source_path=Path("bass.json"), track_index=2,
+        anchor_stride_beats=4,
+    )
+    payload = report.model_dump(mode="json")
+    payload["method"] = "beat-grid-piecewise-linear-v7"
+    with pytest.raises(ValueError):
+        type(report).model_validate(payload)

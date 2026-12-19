@@ -17,7 +17,7 @@ from .source_import import ImportedSource
 # representative Guitar Pro project remained late after v5 actually executed, so GP inputs
 # now use an EOF-derived first-synchronization-point pass instead of periodic global-shift
 # and leading-rest-distance ranking heuristics.
-CURRENT_ALIGNMENT_METHOD = "beat-grid-piecewise-linear-v7"
+CURRENT_ALIGNMENT_METHOD = "beat-grid-piecewise-linear-v8"  # v8: start beat no longer chosen by tracker jitter
 
 
 class AlignmentAnchor(BaseModel):
@@ -40,7 +40,7 @@ class AlignmentRegion(BaseModel):
 
 class AlignmentReport(BaseModel):
     schema_version: int = 1
-    method: Literal["beat-grid-piecewise-linear-v7"] = CURRENT_ALIGNMENT_METHOD
+    method: Literal["beat-grid-piecewise-linear-v8"] = CURRENT_ALIGNMENT_METHOD
     source_path: str
     source_sha256: str
     recording_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
