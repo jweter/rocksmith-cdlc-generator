@@ -564,6 +564,18 @@ class DesktopApp(tk.Tk):
         selected = filedialog.askopenfilename(parent=self, filetypes=_SUPPORTED_SCORES)
         if not selected:
             return
+        if Path(selected).suffix.lower() not in {".gp3", ".gp4", ".gp5", ".musicxml", ".xml", ".mxl"}:
+            # The file dialog's filter only sets the default view; switching to "All
+            # files" lets a user pick an unsupported format (e.g. modern .gp/.gpx),
+            # which previously fell straight into register_project_score's raw
+            # ValueError on a background thread (#884 UAT-004) instead of this same
+            # friendly warning the New Project dialog already gives.
+            messagebox.showwarning(
+                APP_TITLE,
+                "This build supports MusicXML/MXL and Guitar Pro 3–5. Choose a compatible score file.",
+                parent=self,
+            )
+            return
         self._run_background(
             "Registering complete score…",
             lambda: register_project_score(self.project, Path(selected)),
