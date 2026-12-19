@@ -1,6 +1,6 @@
 schema_version: 1
 project: rocksmith-cdlc-generator
-updated_at: "2026-12-12"  # corpus snapshot integrity follow-up
+updated_at: "2026-12-19"  # #866 reconciliation
 status_source: "Verified repository state plus PROJECT_PLAN.md. This is a continuity cache; live GitHub state, code, CI, and the canonical roadmap outrank it."
 
 product:
@@ -336,6 +336,17 @@ charter_integration:
   candidate_modes: ["headless Java adapter if proven", "isolated unattended Windows UI if proven", "reference-only fallback"]
   contract: "docs/integrations/CHARTER_INTEGRATION.md"
   privacy: "Local private songs only; no private source data in Git/CI; never modify live Rocksmith or auto-install packages."
+
+canonical_benchmark_program:
+  tracking_issues: [866, 772, 693, 796]
+  state: "Owner-approved 2026-12-17; reconciled against main 2026-12-19; NO milestone complete"
+  document: "docs/engineering/canonical-benchmark-program-reconciliation.md"
+  scope: "20 multi-engine milestones (EXT-01..20) and 14 official canonical reference milestones (CAN-01..14)"
+  existing_evidence: "Synthetic known-truth benchmark and mixture, stem grader, corpus differential harness and mutation controls, Tier A/B/C trust tiers, offline auto-cdlc artifact adapter; local-only 2026-11-11 mirror snapshot"
+  not_started: "CAN-06 frozen song-family splits, CAN-07, CAN-10, CAN-13, CAN-14, EXT-10, EXT-11, EXT-16, EXT-18"
+  owner_gated: "EXT-02 isolated upstream environment, EXT-20 upstream contributions, any real-song, gameplay or paid run"
+  limitations: "Official charts are canonical for Rocksmith semantics, not infallible transcriptions; synthetic passes never establish private musical or gameplay acceptance; no private media, charts or paths in Git"
+  next: "CAN-06 deterministic song-family split assigner, then EXT-05 versioned engine interface and EXT-01 upstream audit"
 
 automation_contract:
   branch_prefix: "agent/"
