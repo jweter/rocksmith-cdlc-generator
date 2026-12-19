@@ -190,3 +190,59 @@ def test_repeats_are_flagged_not_silently_expanded(tmp_path: Path) -> None:
     path.write_text(xml, encoding="utf-8")
     imported = import_musicxml(path)
     assert any("repeat structures" in warning for warning in imported.warnings)
+
+
+TWO_STAFF_BASS_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1"><part-name>Electric Bass</part-name><midi-instrument id="P1-I1"><midi-program>34</midi-program></midi-instrument></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves>
+        <staff-details number="2">
+          <staff-tuning line="1"><tuning-step>E</tuning-step><tuning-octave>1</tuning-octave></staff-tuning>
+          <staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>1</tuning-octave></staff-tuning>
+          <staff-tuning line="3"><tuning-step>D</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="4"><tuning-step>G</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+        </staff-details>
+      </attributes>
+      <direction><sound tempo="120"/></direction>
+      <note><pitch><step>A</step><octave>1</octave></pitch><duration>2</duration><staff>1</staff></note>
+      <note><pitch><step>B</step><octave>1</octave></pitch><duration>2</duration><staff>1</staff></note>
+      <backup><duration>4</duration></backup>
+      <note>
+        <pitch><step>A</step><octave>1</octave></pitch><duration>2</duration><staff>2</staff>
+        <notations><technical><string>3</string><fret>0</fret></technical></notations>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>1</octave></pitch><duration>2</duration><staff>2</staff>
+        <notations><technical><string>3</string><fret>2</fret></technical></notations>
+      </note>
+    </measure>
+  </part>
+</score-partwise>
+"""
+
+
+def test_notation_and_tablature_staves_do_not_double_every_note(tmp_path: Path) -> None:
+    path = tmp_path / "two_staff.musicxml"
+    path.write_text(TWO_STAFF_BASS_XML, encoding="utf-8")
+    source = import_musicxml(path)
+    notes = source.tracks[0].notes
+    assert len(notes) == 2
+    assert [(n.midi, n.string_index, n.fret) for n in notes] == [(33, 1, 0), (35, 1, 2)]
+    assert any("duplicating tablature-staff notes were dropped" in w for w in source.warnings)
+
+
+def test_notes_without_a_tablature_twin_are_kept(tmp_path: Path) -> None:
+    xml = TWO_STAFF_BASS_XML.replace(
+        "<backup><duration>4</duration></backup>",
+        "<note><pitch><step>E</step><octave>2</octave></pitch><duration>1</duration><staff>1</staff></note>"
+        "<backup><duration>5</duration></backup>",
+    )
+    path = tmp_path / "two_staff_extra.musicxml"
+    path.write_text(xml, encoding="utf-8")
+    notes = import_musicxml(path).tracks[0].notes
+    assert sorted(n.midi for n in notes) == [33, 35, 40]
