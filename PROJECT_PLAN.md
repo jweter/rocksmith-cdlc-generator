@@ -1302,9 +1302,9 @@ See [adaptive-arrangement-engine.md](docs/adaptive-arrangement-engine.md) for th
 Owner approved 34 milestones: 20 multi-engine (EXT-01 to EXT-20) and 14 official canonical reference
 (CAN-01 to CAN-14). They extend #772 and #693 and do not replace #796, #612, #414 or #847. The
 reconciliation against merged code is `docs/engineering/canonical-benchmark-program-reconciliation.md`:
-no milestone is complete; 21 are partly covered by existing code (two of them only by local-only
-evidence), 2 are covered by synthetic fixtures only, 9 are not started and 2 are owner-gated. Official charts are canonical for Rocksmith
+no milestone is complete; 22 are partly covered by existing code (two of them only by local-only
+evidence), 2 are covered by synthetic fixtures only, 8 are not started and 2 are owner-gated. Official charts are canonical for Rocksmith
 semantics, not infallible transcriptions of a recording; unverified and generated candidates are never
-ground truth. Start with CAN-06 (frozen song-family splits), then EXT-05 and EXT-01. Private audio,
+ground truth. CAN-06 (frozen song-family splits, `cdlc-corpus-splits`) now exists as code awaiting a real family list; next are EXT-05 and EXT-01. Private audio,
 extracted charts, packages and paths never enter Git; no paid runs, live game mutation, unapproved
 heavy models or owner-control changes.

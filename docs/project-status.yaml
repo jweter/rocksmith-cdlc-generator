@@ -343,10 +343,10 @@ canonical_benchmark_program:
   document: "docs/engineering/canonical-benchmark-program-reconciliation.md"
   scope: "20 multi-engine milestones (EXT-01..20) and 14 official canonical reference milestones (CAN-01..14)"
   existing_evidence: "Synthetic known-truth benchmark and mixture, stem grader, corpus differential harness and mutation controls, Tier A/B/C trust tiers, offline auto-cdlc artifact adapter; local-only 2026-11-11 mirror snapshot"
-  not_started: "CAN-06 frozen song-family splits, CAN-07, CAN-10, CAN-13, CAN-14, EXT-10, EXT-11, EXT-16, EXT-18"
+  not_started: "CAN-07, CAN-10, CAN-13, CAN-14, EXT-10, EXT-11, EXT-16, EXT-18"
   owner_gated: "EXT-02 isolated upstream environment, EXT-20 upstream contributions, any real-song, gameplay or paid run"
   limitations: "Official charts are canonical for Rocksmith semantics, not infallible transcriptions; synthetic passes never establish private musical or gameplay acceptance; no private media, charts or paths in Git"
-  next: "CAN-06 deterministic song-family split assigner, then EXT-05 versioned engine interface and EXT-01 upstream audit"
+  next: "CAN-06 split assigner exists (cdlc-corpus-splits) and awaits a real family list from CAN-01; then EXT-05 versioned engine interface and EXT-01 upstream audit"
 
 automation_contract:
   branch_prefix: "agent/"
