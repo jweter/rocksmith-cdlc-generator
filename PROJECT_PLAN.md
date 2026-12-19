@@ -1296,3 +1296,15 @@ See [adaptive-arrangement-engine.md](docs/adaptive-arrangement-engine.md) for th
 ## Synthetic benchmark entrance negative control (2026-12-17)
 
 - [x] Reject a phantom bass note before the first legitimate entrance: PR #867, merged commit `bff7297dd9d7947d8192cfa4d1a240187d67b76c`. The regression in `tests/test_auto_cdlc_truth_benchmark.py` checks FAIL, one false positive and FIRST_BASS_ONSET_OUT_OF_PHASE. This is synthetic test coverage only, not real-song acceptance or completion of #866.
+
+## Owner-approved expansion: canonical official-song benchmarks and multi-engine transcription (#866, 2026-12-17)
+
+Owner approved 34 milestones: 20 multi-engine (EXT-01 to EXT-20) and 14 official canonical reference
+(CAN-01 to CAN-14). They extend #772 and #693 and do not replace #796, #612, #414 or #847. The
+reconciliation against merged code is `docs/engineering/canonical-benchmark-program-reconciliation.md`:
+no milestone is complete; 21 are partly covered by existing code (two of them only by local-only
+evidence), 2 are covered by synthetic fixtures only, 9 are not started and 2 are owner-gated. Official charts are canonical for Rocksmith
+semantics, not infallible transcriptions of a recording; unverified and generated candidates are never
+ground truth. Start with CAN-06 (frozen song-family splits), then EXT-05 and EXT-01. Private audio,
+extracted charts, packages and paths never enter Git; no paid runs, live game mutation, unapproved
+heavy models or owner-control changes.
