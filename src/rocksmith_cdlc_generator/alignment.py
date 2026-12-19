@@ -17,7 +17,7 @@ from .source_import import ImportedSource
 # representative Guitar Pro project remained late after v5 actually executed, so GP inputs
 # now use an EOF-derived first-synchronization-point pass instead of periodic global-shift
 # and leading-rest-distance ranking heuristics.
-CURRENT_ALIGNMENT_METHOD = "beat-grid-piecewise-linear-v7"
+CURRENT_ALIGNMENT_METHOD = "beat-grid-piecewise-linear-v8"  # v8: start beat no longer chosen by tracker jitter
 
 
 class AlignmentAnchor(BaseModel):
@@ -40,7 +40,7 @@ class AlignmentRegion(BaseModel):
 
 class AlignmentReport(BaseModel):
     schema_version: int = 1
-    method: Literal["beat-grid-piecewise-linear-v7"] = CURRENT_ALIGNMENT_METHOD
+    method: Literal["beat-grid-piecewise-linear-v8"] = CURRENT_ALIGNMENT_METHOD
     source_path: str
     source_sha256: str
     recording_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
@@ -83,6 +83,9 @@ class AlignmentReport(BaseModel):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(self.model_dump_json(indent=2), encoding="utf-8")
         return path
+
+
+PHASE_EQUIVALENCE_BAND = 0.015  # window scores closer than this cannot tell two start beats apart
 
 
 def _source_end(source: ImportedSource, track_index: int) -> float:
@@ -141,15 +144,20 @@ def _choose_audio_start(source_beats: list[float], tempo_map: TempoMap) -> tuple
     if not scores:
         raise ValueError("audio tempo map does not contain enough beats for alignment")
 
+    # Window scores that differ by less than the equivalence band are the same evidence:
+    # taking the lowest lets beat-tracker jitter, not the music, choose the first
+    # recording beat (a 32-beat shift once put every instrument 13.9 s late). Among the
+    # equivalent starts take the one that lets the most of the score fit inside the
+    # recording, then the earliest, so the choice is deterministic and is still flagged
+    # ambiguous below.
     best_score = min(score for _, score in scores)
-    score_tolerance = 1e-9
-    tied = [(start, score) for start, score in scores if score <= best_score + score_tolerance]
+    tied = [(start, score) for start, score in scores if score <= best_score + PHASE_EQUIVALENCE_BAND]
     tied.sort(key=lambda item: (-min(len(source_beats), len(audio_times) - item[0]), item[0]))
     best_start, best_score = tied[0]
 
     warnings: list[str] = []
     ranked_scores = sorted(scores, key=lambda item: (item[1], item[0]))
-    equivalent = sum(score - best_score < 0.015 for _, score in ranked_scores)
+    equivalent = sum(score - best_score < PHASE_EQUIVALENCE_BAND for _, score in ranked_scores)
     if equivalent > 1:
         warnings.append(
             "REPEATED_PHASE_AMBIGUITY: automatic audio start-beat selection is "
