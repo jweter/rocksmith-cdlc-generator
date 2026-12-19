@@ -85,6 +85,9 @@ class AlignmentReport(BaseModel):
         return path
 
 
+PHASE_EQUIVALENCE_BAND = 0.015  # window scores closer than this cannot tell two start beats apart
+
+
 def _source_end(source: ImportedSource, track_index: int) -> float:
     track = next((t for t in source.tracks if t.source_track_index == track_index), None)
     if track is None:
@@ -141,15 +144,20 @@ def _choose_audio_start(source_beats: list[float], tempo_map: TempoMap) -> tuple
     if not scores:
         raise ValueError("audio tempo map does not contain enough beats for alignment")
 
+    # Window scores that differ by less than the equivalence band are the same evidence:
+    # taking the lowest lets beat-tracker jitter, not the music, choose the first
+    # recording beat (a 32-beat shift once put every instrument 13.9 s late). Among the
+    # equivalent starts take the one that lets the most of the score fit inside the
+    # recording, then the earliest, so the choice is deterministic and is still flagged
+    # ambiguous below.
     best_score = min(score for _, score in scores)
-    score_tolerance = 1e-9
-    tied = [(start, score) for start, score in scores if score <= best_score + score_tolerance]
+    tied = [(start, score) for start, score in scores if score <= best_score + PHASE_EQUIVALENCE_BAND]
     tied.sort(key=lambda item: (-min(len(source_beats), len(audio_times) - item[0]), item[0]))
     best_start, best_score = tied[0]
 
     warnings: list[str] = []
     ranked_scores = sorted(scores, key=lambda item: (item[1], item[0]))
-    equivalent = sum(score - best_score < 0.015 for _, score in ranked_scores)
+    equivalent = sum(score - best_score < PHASE_EQUIVALENCE_BAND for _, score in ranked_scores)
     if equivalent > 1:
         warnings.append(
             "REPEATED_PHASE_AMBIGUITY: automatic audio start-beat selection is "
