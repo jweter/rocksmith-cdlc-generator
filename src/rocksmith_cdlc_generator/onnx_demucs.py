@@ -61,7 +61,12 @@ def load_cpu_session(model_path: Path) -> SessionRun:
         raise OnnxDemucsError("ONNX_MODEL_LOAD_FAILED") from exc
 
     def run(segment: "np.ndarray") -> "np.ndarray":
-        return _numpy().asarray(session.run(["stems"], {"mix": segment})[0])
+        try:
+            return _numpy().asarray(session.run(["stems"], {"mix": segment})[0])
+        except OnnxDemucsError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - runtime errors can carry private paths
+            raise OnnxDemucsError("ONNX_INFERENCE_FAILED") from exc
 
     return run
 
@@ -147,3 +152,28 @@ def separate_wav_to_bass_wav(
     mix, _channels = read_pcm16_wav(source)
     bass = separate_bass_samples(mix, session_factory(model_path))
     write_pcm16_wav(destination, bass)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Worker entry point: ``python -m rocksmith_cdlc_generator.onnx_demucs SRC DST MODEL``.
+
+    Runs in a child process so the parent can enforce a wall-clock timeout and terminate
+    it. On failure it prints only a stable reason code on stdout, never paths or logs.
+    """
+    import sys
+
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) != 3:
+        print("ONNX_DEMUCS_WORKER_USAGE")
+        return 2
+    source, destination, model = (Path(a) for a in args)
+    try:
+        separate_wav_to_bass_wav(source, destination, load_cpu_session, model)
+    except OnnxDemucsError as exc:
+        print(str(exc))
+        return 3
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

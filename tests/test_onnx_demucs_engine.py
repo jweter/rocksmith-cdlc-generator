@@ -408,3 +408,120 @@ def test_the_core_package_still_imports_without_numpy() -> None:
         check=False,
     )
     assert result.stdout.strip() == "ok", result.stderr
+
+
+# --- review fixes: enforced timeout, translated runtime errors, worker contract -------------------
+
+
+def _fake_onnxruntime(monkeypatch: pytest.MonkeyPatch, *, load_error: bool = False, run_error: bool = False):
+    seen: dict[str, object] = {}
+
+    class Options:
+        log_severity_level = 0
+
+    class Session:
+        def __init__(self, path: str, sess_options: object = None, providers: list[str] | None = None) -> None:
+            if load_error:
+                raise RuntimeError("C:/private/path failed")
+            seen["providers"] = providers
+
+        def run(self, names: list[str], feed: dict) -> list[np.ndarray]:
+            if run_error:
+                raise RuntimeError("C:/private/path out of memory")
+            seen["feed_keys"] = list(feed)
+            return [np.zeros((1, 4, 2, SEGMENT_FRAMES), dtype=np.float32)]
+
+    monkeypatch.setitem(
+        __import__("sys").modules,
+        "onnxruntime",
+        SimpleNamespace(SessionOptions=Options, InferenceSession=Session),
+    )
+    return seen
+
+
+def test_the_session_uses_only_the_cpu_provider_and_the_published_tensor_names(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen = _fake_onnxruntime(monkeypatch)
+    run = onnx_demucs.load_cpu_session(tmp_path / "m.onnx")
+    assert run(np.zeros((1, 2, SEGMENT_FRAMES), dtype=np.float32)).shape == (1, 4, 2, SEGMENT_FRAMES)
+    assert seen["providers"] == ["CPUExecutionProvider"] and seen["feed_keys"] == ["mix"]
+
+
+def test_load_and_inference_failures_become_stable_codes_without_private_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _fake_onnxruntime(monkeypatch, load_error=True)
+    with pytest.raises(OnnxDemucsError) as loaded:
+        onnx_demucs.load_cpu_session(tmp_path / "m.onnx")
+    assert str(loaded.value) == "ONNX_MODEL_LOAD_FAILED"
+    _fake_onnxruntime(monkeypatch, run_error=True)
+    run = onnx_demucs.load_cpu_session(tmp_path / "m.onnx")
+    with pytest.raises(OnnxDemucsError) as ran:
+        run(np.zeros((1, 2, SEGMENT_FRAMES), dtype=np.float32))
+    assert str(ran.value) == "ONNX_INFERENCE_FAILED" and "private" not in str(ran.value)
+
+
+def test_the_worker_writes_the_stem_and_exits_zero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    source = _write_wav(tmp_path / "in.wav", [100, -100] * 500)
+    monkeypatch.setattr(onnx_demucs, "load_cpu_session", lambda _p: _identity_bass())
+    assert onnx_demucs.main([str(source), str(tmp_path / "out.wav"), "m.onnx"]) == 0
+    assert (tmp_path / "out.wav").is_file()
+
+
+def test_the_worker_prints_only_a_stable_code_on_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = _write_wav(tmp_path / "in.wav", [1] * 100, rate=22050)
+    assert onnx_demucs.main([str(source), str(tmp_path / "o.wav"), "m.onnx"]) == 3
+    assert capsys.readouterr().out.strip() == "ONNX_DEMUCS_REQUIRES_44100_HZ"
+    assert onnx_demucs.main(["only-one-argument"]) == 2
+
+
+def _separator(ready_cache: Path, model: Path, command: list[str], timeout: int):
+    from rocksmith_cdlc_generator.stems import OnnxDemucsBassStemSeparator
+
+    sep = OnnxDemucsBassStemSeparator(
+        model=model.name, model_file_dir=ready_cache, execution_authorized=True
+    )
+    sep.timeout_seconds = timeout
+    sep._worker_command = lambda *_a: command  # type: ignore[method-assign]
+    return sep
+
+
+def test_a_hung_worker_is_killed_at_the_timeout(ready, tmp_path: Path) -> None:
+    import sys
+    import time
+
+    project, cache, model = ready
+    sep = _separator(cache, model, [sys.executable, "-c", "import time; time.sleep(120)"], 2)
+    started = time.monotonic()
+    with pytest.raises(StemSeparationError, match="LOCAL_SEPARATOR_TIMEOUT"):
+        sep.separate(project / "audio" / "normalized.wav", tmp_path / "out.wav")
+    assert time.monotonic() - started < 30
+    assert not (tmp_path / "out.wav").exists()
+
+
+def test_a_failing_worker_relays_only_a_stable_code(ready, tmp_path: Path) -> None:
+    import sys
+
+    project, cache, model = ready
+    code = "import sys; print('ONNXRUNTIME_NOT_INSTALLED'); sys.exit(3)"
+    sep = _separator(cache, model, [sys.executable, "-c", code], 60)
+    with pytest.raises(StemSeparationError, match="^ONNXRUNTIME_NOT_INSTALLED$"):
+        sep.separate(project / "audio" / "normalized.wav", tmp_path / "o.wav")
+    noisy = "import sys; print('Traceback C:/private/song.wav failed'); sys.exit(1)"
+    sep = _separator(cache, model, [sys.executable, "-c", noisy], 60)
+    with pytest.raises(StemSeparationError, match="^LOCAL_SEPARATOR_PROCESS_FAILED$"):
+        sep.separate(project / "audio" / "normalized.wav", tmp_path / "o.wav")
+
+
+def test_the_default_engine_runs_the_worker_module_by_name(ready, tmp_path: Path) -> None:
+    from rocksmith_cdlc_generator.stems import OnnxDemucsBassStemSeparator
+
+    project, cache, model = ready
+    sep = OnnxDemucsBassStemSeparator(model=model.name, model_file_dir=cache, execution_authorized=True)
+    command = sep._worker_command(Path("a.wav"), Path("b.wav"), Path("m.onnx"))
+    assert command[1:3] == ["-m", "rocksmith_cdlc_generator.onnx_demucs"] and sep.session_factory is None
