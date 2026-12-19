@@ -14,6 +14,7 @@ from .desktop_theme import status_dark_foreground
 from .models import ProjectManifest
 from .multi_arrangement_plan import build_multi_arrangement_workflow_plan
 from .project import create_project
+from .project_creation_draft import clear_draft, load_draft, save_draft
 from .project_score import register_project_score
 from .score_mapping_review import confirm_score_mapping
 from .score_mapping_status_presentation import MappingRoleStatusPresentation, present_mapping_role_status
@@ -398,11 +399,31 @@ class DesktopApp(tk.Tk):
         dialog.grab_set()
         dialog.columnconfigure(1, weight=1)
 
-        artist = tk.StringVar()
-        title = tk.StringVar()
-        audio = tk.StringVar()
-        score = tk.StringVar()
-        root = tk.StringVar(value=str(Path.home() / "Documents" / "Rocksmith CDLC Projects"))
+        draft_path = _settings_path().with_name("project-creation-draft.json")
+        draft = load_draft(draft_path)
+        default_root = str(Path.home() / "Documents" / "Rocksmith CDLC Projects")
+        artist = tk.StringVar(value=draft.get("artist", ""))
+        title = tk.StringVar(value=draft.get("title", ""))
+        audio = tk.StringVar(value=draft.get("audio", ""))
+        score = tk.StringVar(value=draft.get("score", ""))
+        root = tk.StringVar(value=draft.get("root", default_root))
+        fields = {"artist": artist, "title": title, "audio": audio, "score": score, "root": root}
+
+        def remember(*_args: object) -> None:
+            try:
+                save_draft(draft_path, {key: value.get() for key, value in fields.items()})
+            except OSError as exc:
+                self.status_var.set(f"Could not save project draft: {exc.strerror or type(exc).__name__}")
+
+        for variable in fields.values():
+            variable.trace_add("write", remember)
+
+        def reset() -> None:
+            for key, variable in fields.items():
+                if key != "root":
+                    variable.set("")
+            remember()
+
 
         def choose_audio() -> None:
             selected = filedialog.askopenfilename(parent=dialog, filetypes=_SUPPORTED_AUDIO)
@@ -444,26 +465,59 @@ class DesktopApp(tk.Tk):
             if not title.get().strip() or not audio.get().strip() or not root.get().strip():
                 messagebox.showwarning(APP_TITLE, "Title, song audio, and projects folder are required.", parent=dialog)
                 return
+            if self._busy:
+                return
+            # Snapshot Tk variables on the GUI thread before starting a worker.
+            values = {key: variable.get() for key, variable in fields.items()}
+            audio_path = Path(values["audio"]).expanduser()
+            score_path = Path(values["score"]).expanduser() if values["score"].strip() else None
+            if not audio_path.is_file():
+                messagebox.showwarning(APP_TITLE, "Choose an existing local audio file.", parent=dialog)
+                return
+            if score_path is not None:
+                if not score_path.is_file():
+                    messagebox.showwarning(APP_TITLE, "Choose an existing score file.", parent=dialog)
+                    return
+                if score_path.suffix.lower() not in {".gp3", ".gp4", ".gp5", ".musicxml", ".xml", ".mxl"}:
+                    messagebox.showwarning(
+                        APP_TITLE,
+                        "This build supports MusicXML/MXL and Guitar Pro 3–5. "
+                        "Choose a compatible score; your other selections are retained.",
+                        parent=dialog,
+                    )
+                    return
+            remember()
             dialog.destroy()
 
             def operation() -> Path:
                 project = create_project(
-                    audio=Path(audio.get()),
-                    projects_root=Path(root.get()),
-                    artist=artist.get().strip() or None,
-                    title=title.get().strip(),
+                    audio=audio_path,
+                    projects_root=Path(values["root"]),
+                    artist=values["artist"].strip() or None,
+                    title=values["title"].strip(),
                     instruments=["bass", "lead", "rhythm"],
                 )
-                if score.get().strip():
-                    register_project_score(project, Path(score.get()))
+                if score_path is not None:
+                    register_project_score(project, score_path)
                 return project
 
-            self._run_background("Creating project…", operation, self.load_project)
+            def succeeded(project: Path) -> None:
+                # Do not clear an independently edited newer draft.
+                if load_draft(draft_path) == values:
+                    try:
+                        clear_draft(draft_path)
+                        save_draft(draft_path, {"root": values["root"]})
+                    except OSError as exc:
+                        self.status_var.set(f"Could not clear project draft: {exc.strerror or type(exc).__name__}")
+                self.load_project(project)
+
+            self._run_background("Creating project…", operation, succeeded)
 
         actions = ttk.Frame(dialog)
         actions.grid(row=6, column=0, columnspan=3, sticky="e", padx=10, pady=10)
         ttk.Button(actions, text="Cancel", command=dialog.destroy).pack(side="right", padx=4)
         ttk.Button(actions, text="Create Project", command=create).pack(side="right", padx=4)
+        ttk.Button(actions, text="Clear Draft", command=reset).pack(side="right", padx=4)
 
     def open_project_dialog(self) -> None:
         selected = filedialog.askdirectory(parent=self, title="Open CDLC Project")
