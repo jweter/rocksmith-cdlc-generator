@@ -26,3 +26,7 @@ The alignment layer does not change source notes and does not mark them `symboli
 ## Consequences
 
 This approach handles recording offsets and gradual tempo drift while preserving event order. It is deterministic, lightweight, and testable without a GPU. It cannot yet resolve complex repeat/navigation playback order or missing/extra measures automatically; those conditions remain warnings/manual alignment concerns until a later structural alignment pass is added.
+
+## Amendment (2026-12-19, #884 UAT-010): beat grid reaches the end of the recording
+
+A beat tracker can stop before the music does (148.97 s of a 153.90 s recording on the owner real-song test). After tracking, `beat_grid_tail.extend_to_audio_end` appends beats at the median of the last 16 detected intervals, through the last 50 ms window whose peak is above about -50 dBFS, at most 30 s past the last detected beat. Each appended beat has `inferred=true` and confidence 0, detected beats are never moved or removed, and a silent or faded tail gets no beats. The beat-grid review excludes inferred beats from its statistics and reports their count with a warning. Limits: the tail assumes the recent tempo holds (a final ritardando or tempo change is not modelled), 16-bit PCM only, and inferred beats are timing aids, not independent phase evidence.
