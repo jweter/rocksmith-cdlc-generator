@@ -181,6 +181,15 @@ agreement between two transcription pipelines:
   `auto_cdlc_executor` still runs only the original profile. This is synthetic
   only: no separator or auto-cdlc has been run on the mix, and it proves
   nothing about real songs.
+- `cdlc-auto-cdlc-truth grade-stem --fixture-dir MIX_DIR --stem BASS.wav --out REPORT.json`
+  grades a **separated Bass stem** (mono 16-bit 44.1 kHz WAV on the fixture clock) against
+  the mix's exactly rendered instruments. No model is run here. Gates: SI-SDR against the
+  isolated Bass of at least 12 dB; stem level inside the four-beat Bass rest at most -25 dB
+  below its level while the Bass plays; guitar-plus-drums share of the stem at most -20 dB
+  below its Bass share (after removing what a Bass-only stem would also correlate with).
+  Exit 0 on PASS, 2 on FAIL. It exists so a future admitted separator (see
+  `docs/engineering/safe-bass-separator-pilot.md`) is measured, not trusted; a PASS proves
+  only that a stem separates this synthetic mixture.
 - For each engine, the report measures exact-octave note F1, absolute
   first-note phase, note-onset MAE, note-duration MAE, longitudinal
   timing drift, beat/downbeat F1, and **first beat/downbeat phase**.

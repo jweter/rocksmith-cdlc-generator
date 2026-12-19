@@ -29,6 +29,13 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument("--upstream-dir", type=Path, help="Auto-cdlc .mid/.svl/diagnostico.json folder")
     compare.add_argument("--local-project", type=Path, help="Our project with original WAV + Bass/tempo analyses")
     compare.add_argument("--out", type=Path, required=True, help="Aggregate-only JSON outside checkout")
+    stem = commands.add_parser(
+        "grade-stem",
+        help="Score a separated Bass stem WAV against the synthetic mix's isolated instruments",
+    )
+    stem.add_argument("--fixture-dir", type=Path, required=True, help="A `generate --profile mix` folder")
+    stem.add_argument("--stem", type=Path, required=True, help="Candidate mono 16-bit 44.1 kHz Bass stem WAV")
+    stem.add_argument("--out", type=Path, required=True, help="Aggregate-only JSON outside checkout")
     return parser
 
 
@@ -45,6 +52,20 @@ def main() -> None:
             print(f"Synthetic audio: {audio}")
             print(f"Verified truth: {truth}")
             return
+        if args.command == "grade-stem":
+            from .auto_cdlc_stem_grade import grade_bass_stem, write_stem_report
+
+            report = grade_bass_stem(args.fixture_dir, args.stem)
+            write_stem_report(report, args.out)
+            print(f"Bass stem grade: {report['verdict']}")
+            print(
+                f"  SI-SDR {report['si_sdr_db']} dB, rest leakage {report['rest_leakage_db']} dB, "
+                f"non-bass interference {report['non_bass_interference_db']} dB"
+            )
+            for reason in report["failure_reasons"]:
+                print(f"  {reason}")
+            print("Synthetic fixture only; separator quality and real songs are not proven.")
+            raise SystemExit(0 if report["verdict"] == "PASS" else 2)
         # Generate needs only the lightweight standard-library audio code. Do
         # not import mido or analysis engines until evaluation is requested.
         from .auto_cdlc_truth_benchmark import run_known_truth_benchmark
