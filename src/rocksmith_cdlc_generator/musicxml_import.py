@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 from zipfile import ZipFile
@@ -233,23 +233,31 @@ def _drop_notation_duplicates(raw_notes: list[_RawNote]) -> tuple[list[_RawNote]
     string/fret data, a note on a staff that carries none is dropped only if the
     tablature staff has the exact same start, duration and pitch.
     """
-    tab_staves = {n.staff for n in raw_notes if n.string_index is not None or n.fret is not None}
+    def has_tab(n: _RawNote) -> bool:
+        return n.string_index is not None or n.fret is not None
+
+    def key(n: _RawNote) -> tuple[float, float, int]:
+        return (round(n.start_q, 6), round(n.duration_q, 6), n.midi)
+
+    tab_staves = {n.staff for n in raw_notes if has_tab(n)}
     if not tab_staves:
         return raw_notes, 0
-    tab_keys = {
-        (round(n.start_q, 6), round(n.duration_q, 6), n.midi)
-        for n in raw_notes
-        if n.staff in tab_staves and (n.string_index is not None or n.fret is not None)
-    }
-    kept = [
-        n
-        for n in raw_notes
-        if n.staff in tab_staves
-        or n.string_index is not None
-        or n.fret is not None
-        or (round(n.start_q, 6), round(n.duration_q, 6), n.midi) not in tab_keys
+    tab_keys = {key(n) for n in raw_notes if n.staff in tab_staves and has_tab(n)}
+    extra_techniques: dict[tuple[float, float, int], set[str]] = {}
+    kept: list[_RawNote] = []
+    for n in raw_notes:
+        if n.staff in tab_staves or has_tab(n) or key(n) not in tab_keys:
+            kept.append(n)
+        else:
+            # the dropped copy may carry an articulation its tablature twin lacks
+            extra_techniques.setdefault(key(n), set()).update(n.techniques)
+    merged = [
+        replace(n, techniques=sorted(set(n.techniques) | extra_techniques.pop(key(n), set())))
+        if has_tab(n) and key(n) in extra_techniques
+        else n
+        for n in kept
     ]
-    return kept, len(raw_notes) - len(kept)
+    return merged, len(raw_notes) - len(kept)
 
 
 def _collect_part(

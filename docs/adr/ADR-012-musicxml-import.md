@@ -21,3 +21,9 @@ MusicXML documents with no explicit tempo use a clearly warned temporary 120 BPM
 ## Consequences
 
 MusicXML becomes the third symbolic input path after MIDI and Guitar Pro while sharing the same downstream alignment/reconciliation architecture. No new runtime dependency is required. More sophisticated repeat expansion and MusicXML edge cases remain isolated from Rocksmith export logic.
+
+## Amendment (2026-12-19, #884 UAT-014): notation and tablature staves
+
+A part that carries both a notation staff and a tablature staff lists every note twice in the XML. The importer reads the `<staff>` of each note and, when some staff of the part carries string/fret data, drops a note on a staff with none only if a tablature-staff note has the exact same start, duration and pitch. Techniques found only on the dropped copy (for example a staccato) are merged into its tablature twin. Notes with no tablature twin are kept, parts without any tablature staff are untouched, and the import warns with the number of dropped notes.
+
+Limits: two intentionally doubled unison notes across staves of a tablature part would be merged, and the cause was inferred from the data pattern of the owner's real-song project (every Bass event present twice, half with string/fret) because the original MusicXML was not retained; it must be confirmed on the next real import of that song. Measure and beat numbers are still not populated on imported notes.

@@ -246,3 +246,18 @@ def test_notes_without_a_tablature_twin_are_kept(tmp_path: Path) -> None:
     path.write_text(xml, encoding="utf-8")
     notes = import_musicxml(path).tracks[0].notes
     assert sorted(n.midi for n in notes) == [33, 35, 40]
+
+
+def test_a_notation_only_articulation_is_kept_on_the_tablature_twin(tmp_path: Path) -> None:
+    xml = TWO_STAFF_BASS_XML.replace(
+        "<duration>2</duration><staff>1</staff></note>\n      <note><pitch><step>B</step>",
+        "<duration>2</duration><staff>1</staff><notations><articulations><staccato/></articulations></notations></note>\n      <note><pitch><step>B</step>",
+        1,
+    )
+    assert "<staccato/>" in xml
+    path = tmp_path / "two_staff_staccato.musicxml"
+    path.write_text(xml, encoding="utf-8")
+    first, second = import_musicxml(path).tracks[0].notes
+    assert (first.midi, first.string_index, first.fret) == (33, 1, 0)
+    assert "staccato" in first.techniques
+    assert "staccato" not in second.techniques
