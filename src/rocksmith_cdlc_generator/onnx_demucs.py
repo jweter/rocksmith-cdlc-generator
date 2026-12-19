@@ -16,9 +16,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 import wave
 
-import numpy as np
+if TYPE_CHECKING:  # numpy is an optional runtime dependency, never imported at package load
+    import numpy as np
 
 SAMPLE_RATE_HZ = 44_100
 SEGMENT_FRAMES = 343_980
@@ -27,12 +29,20 @@ BASS_INDEX = STEM_ORDER.index("bass")
 OVERLAP_FRACTION = 0.25
 MAX_INPUT_SECONDS = 45.0
 
-SessionRun = Callable[[np.ndarray], np.ndarray]
+SessionRun = Callable[["np.ndarray"], "np.ndarray"]
 SessionFactory = Callable[[Path], SessionRun]
 
 
 class OnnxDemucsError(RuntimeError):
     """A stable, path-free reason code; never model logs or private paths."""
+
+
+def _numpy():  # noqa: ANN202 - returns the optional module
+    try:
+        import numpy
+    except ImportError as exc:
+        raise OnnxDemucsError("NUMPY_NOT_INSTALLED") from exc
+    return numpy
 
 
 def load_cpu_session(model_path: Path) -> SessionRun:
@@ -50,14 +60,15 @@ def load_cpu_session(model_path: Path) -> SessionRun:
     except Exception as exc:  # noqa: BLE001 - library errors can carry private paths
         raise OnnxDemucsError("ONNX_MODEL_LOAD_FAILED") from exc
 
-    def run(segment: np.ndarray) -> np.ndarray:
-        return np.asarray(session.run(["stems"], {"mix": segment})[0])
+    def run(segment: "np.ndarray") -> "np.ndarray":
+        return _numpy().asarray(session.run(["stems"], {"mix": segment})[0])
 
     return run
 
 
-def read_pcm16_wav(path: Path) -> tuple[np.ndarray, int]:
+def read_pcm16_wav(path: Path) -> tuple["np.ndarray", int]:
     """Return samples as float32 (channels, frames) in [-1, 1) plus the channel count."""
+    np = _numpy()
     try:
         with wave.open(str(path), "rb") as audio:
             channels, width, rate = (
@@ -81,8 +92,9 @@ def read_pcm16_wav(path: Path) -> tuple[np.ndarray, int]:
     return pcm.reshape(frames, channels).T.copy(), channels
 
 
-def write_pcm16_wav(path: Path, samples: np.ndarray) -> None:
+def write_pcm16_wav(path: Path, samples: "np.ndarray") -> None:
     """Write float32 (channels, frames) as 16-bit PCM at the fixture rate, clipped."""
+    np = _numpy()
     pcm = np.clip(np.rint(samples.T * 32768.0), -32768, 32767).astype("<i2")
     with wave.open(str(path), "wb") as out:
         out.setnchannels(samples.shape[0])
@@ -91,8 +103,9 @@ def write_pcm16_wav(path: Path, samples: np.ndarray) -> None:
         out.writeframes(pcm.tobytes())
 
 
-def separate_bass_samples(mix: np.ndarray, run: SessionRun) -> np.ndarray:
+def separate_bass_samples(mix: "np.ndarray", run: SessionRun) -> "np.ndarray":
     """Bass estimate for float32 ``mix`` (channels, frames); same shape as the input."""
+    np = _numpy()
     channels, frames = mix.shape
     stereo = np.repeat(mix, 2, axis=0) if channels == 1 else mix
     if stereo.shape[0] != 2 or frames <= 0:

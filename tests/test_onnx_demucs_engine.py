@@ -388,3 +388,23 @@ def test_a_model_failure_leaves_no_partial_stem(ready) -> None:
             onnx_session_factory=broken,
         )
     assert not (project / "stems" / "bass.wav").exists()
+
+
+def test_the_core_package_still_imports_without_numpy() -> None:
+    import subprocess
+    import sys
+
+    code = (
+        "import sys; sys.modules['numpy'] = None; "
+        "import rocksmith_cdlc_generator.stems, rocksmith_cdlc_generator.cli, "
+        "rocksmith_cdlc_generator.onnx_demucs; print('ok')"
+    )
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        env={"PYTHONPATH": src, "SYSTEMROOT": __import__("os").environ.get("SYSTEMROOT", "")},
+        check=False,
+    )
+    assert result.stdout.strip() == "ok", result.stderr
