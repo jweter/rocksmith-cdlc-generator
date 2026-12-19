@@ -49,16 +49,19 @@ stem_content_clock_qualification:
 bass_audio_source_comparison:
   tracking_issues: [787, 612, 772]
   implementation_pr: 791
-  stage: "Offline synthetic evidence comparator and readiness-first CLI; not evidence that a heavy separator has run"
+  mixed_fixture_integration_pr: 876
+  stage: "Offline readiness-first comparator for the verified sentinel and mixed Bass/guitar/drums fixtures; mixed integration pending exact-head CI/review, not evidence of a separator run"
   command: "cdlc-bass-evidence-compare"
   source_roles: ["verified exact synthetic original", "existing hash-receipted register-focused WAV", "existing hash-receipted Bass stem with content-clock audit"]
   execution_gate: "No pYIN on default invocation; opt-in --execute, original <=45s / 30 MiB PCM, available physical RAM >=4 GiB, >=2 GiB disk. This is NOT authorization for heavy separator models"
-  metrics: "Existing BenchmarkChart exact-pitch/onset score: raw and independent-confidence-qualified note F1, qualified onset MAE, false-positive count, review-required count, elapsed time"
+  metrics: "Existing BenchmarkChart exact-pitch/onset score: raw and independent-confidence-qualified note F1, qualified onset MAE, false-positive count, review-required count, elapsed time. Mixed stem also reports exact-byte synthetic isolation grade and canonical confidence-qualified note-only grade independently"
+  mixed_fixture: "bass-guitar-drums-mix-v1 only: require original-clock geometry, nonidentity, exact fixture/candidate hash-bound isolation PASS before scoring; qualified note gates retain F1, first onset, absolute onset and duration errors, drift, score-rest and non-Bass leakage checks; no inferred beat evidence"
+  mixed_verdict: "synthetic_stem_pipeline_verdict is READINESS_ONLY, PASS, FAIL or BLOCKED (null on sentinel); with --execute, CLI exits 0 only on joint isolation and note PASS, otherwise 2 even when another source is COMPARISON_SCORED; default readiness and sentinel exit behavior unchanged"
   resource_evidence: "Available physical RAM and disk admission, wall time; verified peak process RSS is not yet measured and is reported null"
   provenance: "Original WAV must byte-match reproducible verified known-truth fixture; both specialized sources need in-project receipts, sample clock matching and a source hash; pYIN result digest rechecked"
   output: "Private aggregate JSON, source SHA-256 only; no commercial audio, note event list, song identifiers or paths, model downloads or default model execution"
   limitations: "Faux transcriber fixtures prove tool behavior only; an audio file named bass.wav is not proof of instrument isolation, nor is even perfect F1 on synthetic music a real-song or gameplay PASS"
-  next: "Complete exact-head CI/review; then privately benchmark one explicitly approved cached Bass separator with independent real/source ground truth and measured peak RAM before selecting a production model"
+  next: "Complete PR #876 exact-head CI/review, then use the mixed fixture to evaluate an explicitly approved cached separator on the original clock with resource telemetry before any private representative-song validation or production selection"
 
 safe_local_bass_separator:
   tracking_issues: [787, 612, 772]

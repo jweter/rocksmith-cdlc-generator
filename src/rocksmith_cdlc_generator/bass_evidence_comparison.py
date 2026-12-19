@@ -15,7 +15,11 @@ import time
 import wave
 
 from .auto_cdlc_readiness import available_memory_gib
-from .auto_cdlc_truth import verify_known_truth
+from .auto_cdlc_truth import KnownTruthError
+from .auto_cdlc_truth_mix import MIX_PROFILE, load_verified_truth
+from .auto_cdlc_stem_grade import grade_bass_stem
+from .auto_cdlc_truth_benchmark import grade_bass_note_events
+from .corpus_differential import DiffNote
 from .benchmark import BenchmarkChart, BenchmarkNote, evaluate_chart
 from .benchmark_adapters import from_bass_transcription
 from .corpus_differential_harness import refuse_output_inside_repository_checkout
@@ -25,7 +29,7 @@ from .stem_content_alignment import audit_stem_content_alignment
 from .stem_signal_distinctness import screen_stem_nontrivial_difference
 from .transcription import BassTranscription
 
-COMPARISON_VERSION = "original-focused-stem-v2-unsafe-pass-audit"
+COMPARISON_VERSION = "original-focused-stem-v3-mixed-fixture-grade"
 MIN_AVAILABLE_RAM_GIB = 4.0
 MIN_FREE_DISK_GIB = 2.0
 MAX_WAV_SECONDS = 45.0
@@ -133,7 +137,8 @@ def compare_bass_evidence_sources(
         or out_path.name != "bass-source-comparison.json"
     ):
         raise BassEvidenceBenchmarkError("OUTPUT_MUST_BE_DEDICATED_BASS_COMPARISON_REPORT")
-    original, truth = verify_known_truth(fixture_dir)
+    original, truth = load_verified_truth(fixture_dir)
+    mixed_fixture = truth.get("profile") == MIX_PROFILE
     original_hash = sha256_file(original)
     source = (project_dir / "audio" / "normalized.wav").resolve()
     if not source.is_relative_to(project_dir) or not source.is_file() or sha256_file(source) != original_hash:
@@ -169,6 +174,8 @@ def compare_bass_evidence_sources(
     for mode, (path, source_reason) in sources.items():
         record = {"source_type": mode, "status": "UNAVAILABLE", "reason": source_reason,
                   "input_sha256": None, "qualified_f1": None, "raw_note_f1": None,
+                  "qualified_precision": None, "qualified_recall": None,
+                  "synthetic_isolation_grade": None, "synthetic_note_grade": None,
                   "onset_mae_seconds": None, "false_positive_count": None,
                   "review_required_count": None, "elapsed_seconds": None,
                   "peak_process_ram_gib": None,
@@ -187,6 +194,26 @@ def compare_bass_evidence_sources(
                     record["reason"] = "SOURCE_PCM_CLOCK_MISMATCH"
                 else:
                     record["input_sha256"] = sha256_file(path)
+                    if mixed_fixture and mode == "stem":
+                        try:
+                            grade = grade_bass_stem(fixture_dir, path)
+                            evidence = grade["input_sha256"]
+                            if (
+                                evidence["candidate_stem_wav"] != record["input_sha256"]
+                                or evidence["fixture_wav"] != original_hash
+                            ):
+                                raise BassEvidenceBenchmarkError("STEM_GRADE_INPUT_HASH_MISMATCH")
+                            record["synthetic_isolation_grade"] = grade
+                        except (KnownTruthError, OSError, ValueError):
+                            record["status"] = "UNQUALIFIED_SYNTHETIC_ISOLATION"
+                            record["reason"] = "STEM_GRADE_INPUT_UNVERIFIED"
+                            results[mode] = record
+                            continue
+                        if grade["verdict"] != "PASS":
+                            record["status"] = "UNQUALIFIED_SYNTHETIC_ISOLATION"
+                            record["reason"] = "STEM_SYNTHETIC_ISOLATION_FAILED"
+                            results[mode] = record
+                            continue
                     if mode == "stem" and source_reason.startswith("STEM_NONIDENTITY_UNPROVEN_"):
                         record["status"] = "UNQUALIFIED_SOURCE_IDENTITY"
                     elif mode == "stem" and source_reason != "STEM_CLOCK_ALIGNED":
@@ -241,6 +268,8 @@ def compare_bass_evidence_sources(
             before = results[mode]["input_sha256"]
             start = time.monotonic()
             try:
+                if sha256_file(path) != before:
+                    raise BassEvidenceBenchmarkError("TRANSCRIPTION_INPUT_HASH_UNPROVEN")
                 candidate = oracle(path)
                 if sha256_file(path) != before or candidate.source_sha256 != before:
                     raise BassEvidenceBenchmarkError("TRANSCRIPTION_INPUT_HASH_UNPROVEN")
@@ -262,10 +291,21 @@ def compare_bass_evidence_sources(
                 )
                 raw_metrics = evaluate_chart(reference, raw_chart)
                 qualified_metrics = evaluate_chart(reference, strong_chart)
+                note_grade = None
+                if mixed_fixture and mode == "stem":
+                    # Reuse the known-truth absolute-clock note gates without
+                    # fabricating beat or downbeat evidence for the transcriber.
+                    note_grade = grade_bass_note_events(
+                        truth, note_events=[DiffNote(n.start, n.duration, n.midi) for n in strong],
+                    )
+                    note_grade["scope"] = "BASS_NOTES_ONLY_NO_BEAT_OR_GAMEPLAY"
                 results[mode].update(
                     status="SCORED_REVIEW_ONLY",
+                    synthetic_note_grade=note_grade,
                     raw_note_f1=round(raw_metrics.note_f1, 6),
                     qualified_f1=round(qualified_metrics.note_f1, 6),
+                    qualified_precision=round(qualified_metrics.note_precision, 6),
+                    qualified_recall=round(qualified_metrics.note_recall, 6),
                     onset_mae_seconds=qualified_metrics.onset_mae_seconds,
                     false_positive_count=qualified_metrics.false_positive_count,
                     review_required_count=raw_metrics.review_required_count,
@@ -296,11 +336,27 @@ def compare_bass_evidence_sources(
     naive_matches = sum(
         int(row["naive_truth_match_count"] or 0) for row in results.values()
     )
+    stem_pipeline_verdict = None
+    if mixed_fixture:
+        stem = results["stem"]
+        isolation = stem["synthetic_isolation_grade"]
+        note_grade = stem["synthetic_note_grade"]
+        if isolation is not None and isolation["verdict"] == "FAIL":
+            stem_pipeline_verdict = "FAIL"
+        elif not execute:
+            stem_pipeline_verdict = "READINESS_ONLY"
+        elif note_grade is not None:
+            stem_pipeline_verdict = note_grade["fixture_verdict"]
+        else:
+            stem_pipeline_verdict = "BLOCKED"
+
     report = {
         "schema_version": 1,
         "comparison_version": COMPARISON_VERSION,
         "scope": "VERIFIED_SYNTHETIC_ORIGINAL_CLOCK_ONLY",
         "recording_sha256": original_hash,
+        "fixture_profile": truth["profile"],
+        "synthetic_stem_pipeline_verdict": stem_pipeline_verdict,
         "truth_note_count": len(truth["bass_notes"]),
         "source_results": results,
         "confidence_only_false_pass_audit": {

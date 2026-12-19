@@ -18,7 +18,8 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Compare original, already prepared frequency-focused and verified Bass "
             "stem audio to reproducible synthetic truth. Without --execute only "
-            "inspect readiness. Never download models, separate sources, touch "
+            "inspect readiness. Mixed fixtures require the synthetic isolation grade "
+            "before Bass note scoring. Never download models, separate sources, touch "
             "Rocksmith, or modify song charts."
         ),
     )
@@ -47,7 +48,12 @@ def main() -> None:
     print("Bass A/B comparison: " + report["comparison_verdict"])
     for mode, result in report["source_results"].items():
         print(f"  {mode}: {result['status']} / {result['reason']}")
-    print("This is synthetic-clock evidence only; no instrument isolation, real-song, or gameplay PASS.")
+    stem_verdict = report["synthetic_stem_pipeline_verdict"]
+    if stem_verdict is not None:
+        print("Synthetic mixed-fixture Bass stem pipeline: " + stem_verdict)
+    print("Synthetic fixture only; no general instrument isolation, real-song, or gameplay PASS.")
+    if args.execute and stem_verdict is not None:
+        raise SystemExit(0 if stem_verdict == "PASS" else 2)
     raise SystemExit(0 if report["comparison_verdict"] in {"READINESS_ONLY", "COMPARISON_SCORED"} else 2)
 
 

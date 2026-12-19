@@ -13,7 +13,9 @@ It is the offline evaluation lane to use **after** an owner-licensed,
 resource-approved separator has produced a Bass stem locally. A filename that
 says `bass.wav` is not proof of Bass isolation. All comparison verdicts are
 `READINESS_ONLY`, `COMPARISON_SCORED`, or `BLOCKED_OR_UNQUALIFIED`,
-**never** musical PASS, separator-purity PASS, Rocksmith gameplay PASS.
+**never** general musical, separator-purity, real-song or Rocksmith gameplay PASS.
+The mixed fixture adds a narrower, separately named synthetic pipeline verdict
+(described below); it applies only to the exact known-truth recording.
 
 ## Standard workflow (synthetic and private)
 
@@ -53,6 +55,54 @@ one original fixture <=45 seconds / 30 MiB and matching WAV geometry.
 Every analysis uses the original file's sample clock and checks the exact
 input digest **again** against the transcriber output. It does not
 change existing `analysis/bass_raw.json`, score, UI note track or PSARC.
+
+## Mixed-fixture integration (PR #876)
+
+The same comparator also accepts the verified `bass-guitar-drums-mix-v1`
+fixture, generated with the existing command:
+
+```powershell
+cdlc-auto-cdlc-truth generate --profile mix --out-dir C:\RocksmithLocal\mixed-truth
+```
+
+Copy that fixture’s `original_synthetic.wav` byte-for-byte into a separate
+isolated project as `audio/normalized.wav`. Provide an already prepared,
+hash-receipted `stems/bass.wav` and `stems/bass.json` as above; the comparator
+never generates a stem or downloads a model. The focused WAV remains optional.
+Use the same readiness and opt-in execution commands, pointing `--fixture-dir`
+and `--project-dir` at this mixed fixture and project.
+
+The stem must first satisfy existing receipt, recording-clock and nonidentity
+checks and the exact-fixture, exact-candidate-byte synthetic isolation grader
+(PRs #873 and #875). The stem row records `synthetic_isolation_grade` separately
+from `synthetic_note_grade`; a failed isolation grade prevents transcription of
+that stem even if another source can be scored. The fixture/candidate digests
+must match the grade, and the candidate file digest is rechecked before and
+after transcription against the transcriber-reported source digest and rate.
+
+The note-only grade (`BASS_NOTES_ONLY_NO_BEAT_OR_GAMEPLAY`) uses independently
+confidence-qualified notes and the unchanged canonical truth gates:
+
+- Note F1 >= 0.90; first Bass onset phase error <= 0.08 s.
+- Absolute onset MAE <= 0.06 s; duration MAE <= 0.08 s.
+- Absolute onset drift <= 0.04 s/min when measurable.
+- No off-score silence notes or detected guitar/drum leakage notes.
+
+Precision, recall, errors and failure reasons accompany the verdict. This is
+not beat-grid evidence. The report identifies `fixture_profile` and contains a
+separate `synthetic_stem_pipeline_verdict`: `PASS` only if both gates pass;
+`FAIL` for an isolation or note failure; `BLOCKED` if execution cannot complete
+qualified stem scoring; `READINESS_ONLY` before execution unless isolation has
+already failed. With `--execute`, exit 0 requires joint `PASS`; every other
+mixed pipeline verdict exits 2, even if generic `comparison_verdict` is
+`COMPARISON_SCORED` because the original/focused source scored. Without
+`--execute` the normal readiness exit behavior remains unchanged. For the
+legacy sentinel fixture this field is null, and its original comparison exit
+semantics remain unchanged.
+
+An exact synthetic joint PASS is not a claim that real music, a particular
+separator model, Bass/Lead/Rhythm parity, beat alignment in a private song or
+Rocksmith gameplay passes. Tests use synthetic stand-ins, not live inference.
 
 ## Evidence and limitations
 

@@ -13,23 +13,13 @@ import os
 from pathlib import Path
 import tempfile
 
-from .auto_cdlc_oracle import (
-    _beat_agreement,
-    _diagnostic,
-    _one_export,
-    read_upstream_midi,
-    read_upstream_svl,
-)
 from .auto_cdlc_truth import KnownTruthError, PROFILE
 from .auto_cdlc_truth_mix import MIX_PROFILE, load_verified_truth
-from .beats import read_tempo_map
 from .benchmark import BenchmarkChart, BenchmarkNote, evaluate_chart
 from .build_identity import current_build_identity
 from .corpus_differential import DiffNote, compare_arrangements
 from .corpus_differential_harness import refuse_output_inside_repository_checkout
 from .hashing import sha256_file
-from .models import ProjectManifest
-from .transcription import read_transcription
 
 _KIND = "synthetic_known_truth_comparison_v1"
 _MAX_REPORT_BYTES = 1024 * 1024
@@ -96,14 +86,12 @@ def _non_bass_leakage_notes(
     return leaked
 
 
-def _grade(
+def grade_bass_note_events(
     truth: dict[str, object],
     *,
     note_events: list[DiffNote],
-    beats: list[float],
-    downbeats: list[float],
 ) -> dict[str, object]:
-    """Score against absolute reference timestamps, with no optimized shift."""
+    """Apply the existing synthetic Bass note gates without claiming beat evidence."""
     source_notes = [
         DiffNote(
             onset_seconds=float(n["onset_seconds"]),
@@ -139,16 +127,10 @@ def _grade(
         )
     metrics = evaluate_chart(chart(source_notes), chart(note_events), onset_tolerance_seconds=0.12)
     differential = compare_arrangements(source_notes, note_events, trust_tier="B")
-    expected_beats = [float(x) for x in truth["beats_seconds"]]
-    expected_downbeats = [float(x) for x in truth["downbeats_seconds"]]
-    beat_score = _beat_agreement(expected_beats, beats, tolerance=0.07)
-    downbeat_score = _beat_agreement(expected_downbeats, downbeats, tolerance=0.07)
     first_note_phase = (
         min(n.onset_seconds for n in note_events) - source_notes[0].onset_seconds
         if note_events else None
     )
-    first_beat_phase = beats[0] - expected_beats[0] if beats else None
-    first_downbeat_phase = downbeats[0] - expected_downbeats[0] if downbeats else None
 
     off_score_silence = _off_score_silence_notes(source_notes, note_events)
     leakage = _non_bass_leakage_notes(source_notes, note_events, guitar_notes, drum_onsets)
@@ -167,6 +149,44 @@ def _grade(
         reasons.append("BASS_DURATION_ERROR")
     if differential.onset_drift_seconds_per_minute is not None and abs(differential.onset_drift_seconds_per_minute) > 0.04:
         reasons.append("BASS_ONSET_DRIFT")
+    return {
+        "fixture_verdict": "FAIL" if reasons else "PASS",
+        "failure_reasons": reasons,
+        "reference_notes": metrics.reference_note_count,
+        "predicted_notes": metrics.predicted_note_count,
+        "matched_notes": metrics.matched_note_count,
+        "note_f1": round(metrics.note_f1, 5),
+        "note_precision": round(metrics.note_precision, 5),
+        "note_recall": round(metrics.note_recall, 5),
+        "false_positive_notes": metrics.false_positive_count,
+        "false_negative_notes": metrics.false_negative_count,
+        "off_score_silence_notes": off_score_silence,
+        "non_bass_leakage_notes": leakage,
+        "first_bass_onset_phase_seconds": round(first_note_phase, 6) if first_note_phase is not None else None,
+        "onset_mae_seconds": round(metrics.onset_mae_seconds, 6) if metrics.onset_mae_seconds is not None else None,
+        "duration_mae_seconds": round(metrics.duration_mae_seconds, 6) if metrics.duration_mae_seconds is not None else None,
+        "onset_drift_seconds_per_minute": differential.onset_drift_seconds_per_minute,
+    }
+
+
+def _grade(
+    truth: dict[str, object],
+    *,
+    note_events: list[DiffNote],
+    beats: list[float],
+    downbeats: list[float],
+) -> dict[str, object]:
+    """Score against absolute reference timestamps, including independent beat evidence."""
+    from .auto_cdlc_oracle import _beat_agreement
+
+    note_grade = grade_bass_note_events(truth, note_events=note_events)
+    reasons = list(note_grade["failure_reasons"])
+    expected_beats = [float(x) for x in truth["beats_seconds"]]
+    expected_downbeats = [float(x) for x in truth["downbeats_seconds"]]
+    beat_score = _beat_agreement(expected_beats, beats, tolerance=0.07)
+    downbeat_score = _beat_agreement(expected_downbeats, downbeats, tolerance=0.07)
+    first_beat_phase = beats[0] - expected_beats[0] if beats else None
+    first_downbeat_phase = downbeats[0] - expected_downbeats[0] if downbeats else None
     if beat_score["f1"] is None or beat_score["f1"] < 0.95:
         reasons.append("BEAT_F1_BELOW_0_95")
     if first_beat_phase is None or abs(first_beat_phase) > 0.08:
@@ -176,20 +196,9 @@ def _grade(
     if first_downbeat_phase is None or abs(first_downbeat_phase) > 0.08:
         reasons.append("FIRST_DOWNBEAT_OUT_OF_PHASE")
     return {
+        **note_grade,
         "fixture_verdict": "FAIL" if reasons else "PASS",
         "failure_reasons": reasons,
-        "reference_notes": metrics.reference_note_count,
-        "predicted_notes": metrics.predicted_note_count,
-        "matched_notes": metrics.matched_note_count,
-        "note_f1": round(metrics.note_f1, 5),
-        "false_positive_notes": metrics.false_positive_count,
-        "false_negative_notes": metrics.false_negative_count,
-        "off_score_silence_notes": off_score_silence,
-        "non_bass_leakage_notes": leakage,
-        "first_bass_onset_phase_seconds": round(first_note_phase, 6) if first_note_phase is not None else None,
-        "onset_mae_seconds": round(metrics.onset_mae_seconds, 6) if metrics.onset_mae_seconds is not None else None,
-        "duration_mae_seconds": round(metrics.duration_mae_seconds, 6) if metrics.duration_mae_seconds is not None else None,
-        "onset_drift_seconds_per_minute": differential.onset_drift_seconds_per_minute,
         "beat_f1": beat_score["f1"],
         "downbeat_f1": downbeat_score["f1"],
         "first_beat_phase_seconds": round(first_beat_phase, 6) if first_beat_phase is not None else None,
@@ -271,6 +280,8 @@ def run_known_truth_benchmark(
     engines: dict[str, dict[str, object]] = {}
 
     if upstream is not None:
+        from .auto_cdlc_oracle import _diagnostic, _one_export, read_upstream_midi, read_upstream_svl
+
         midi = _one_export(upstream, ".mid")
         svl = _one_export(upstream, ".svl")
         diagnostic = upstream / "diagnostico.json"
@@ -287,6 +298,10 @@ def run_known_truth_benchmark(
         })
 
     if project is not None:
+        from .beats import read_tempo_map
+        from .models import ProjectManifest
+        from .transcription import read_transcription
+
         manifest = ProjectManifest.load(project)
         relative = Path(manifest.source_project_path)
         source_copy = (project / relative).resolve()
