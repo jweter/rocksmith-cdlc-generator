@@ -75,11 +75,11 @@ safe_local_bass_separator:
   next: "Finish automated safety tests and independent review, then choose an explicitly approved offline-capable model with license, dependency manifest and measured RAM before a short synthetic model trial"
   alternative_runtime_onnx_demucs:
     command: "cdlc separate-bass --engine onnx-demucs"
-    state: "Implemented and tested with an injected fake session only; the model has NEVER been run and onnxruntime is NOT installed"
+    state: "Implemented and tested with an injected fake session only; the model has NEVER been run. onnxruntime 1.32.0 (with numpy) was installed 2026-12-19 with owner approval into a private virtual environment outside the repository"
     eligibility: "Same pinned-SHA-256, manifest, rights, >=7 GiB RAM and >=8 GiB disk gates; requires the optional onnxruntime package instead of the audio-separator CLI; 44.1 kHz 16-bit mono/stereo input <=45 sec"
     execution: "CPU provider only (DirectML refused); loading and inference run in a child process killed at the 30-900 second timeout; fixed 7.8 s segments with 25% overlap-add; output keeps the input rate, channel count and length"
     approved_candidate: "htdemucs_fp16weights.onnx, 165612636 bytes, sha256 d05c269d0178d2a72ad484b10b11dd370193fc923201c3b27a99f848745db70a, publisher-claimed MIT, downloaded outside the repository on 2026-12-18 with owner approval"
-    unverified: "Separation quality (the stem grader measures it on the synthetic mixture only once a real run exists), real-song accuracy, network isolation and the publisher's MIT claim"
+    unverified: "Separation quality (the stem grader measures it on the synthetic mixture only once a real run exists), real-song accuracy, network isolation and the publisher's MIT claim; the pretrained weights' own licence is contested, so use is limited to private local benchmarking (docs/engineering/htdemucs-onnx-model-licensing-record.md)"
 
 synthetic_resource_telemetry:
   tracking_issues: [787, 612]
