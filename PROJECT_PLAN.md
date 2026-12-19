@@ -1,5 +1,9 @@
 # Rocksmith CDLC Generator — Canonical Roadmap
 
+## Owner hand-reviewed release blocker — 2026-12-19
+
+**Product Reality FAIL** on Windows build `8944230e` at 41%: all three arrangement first notes displaced to ~13.94s, click ends early, repeated phase unresolved, measure and review counts suspect, modern GP rejected, project draft lost. Owner suspended acceptance until all 14 findings are corrected. [Full owner acceptance record and ordered release criteria](docs/engineering/owner-uat-2026-12-19.md); canonical tracker #884. Prioritize real recording-clock/measure root cause, format and recovery, then remaining library and UX work; no gate bypass, no new owner rerun until verified packaged implementation is ready. This supersedes user-facing readiness claims, not narrow previously verified tests.
+
 ## Owner-approved milestone emphasis (2026-10-25)
 
 Prioritize a usable end-to-end Windows workflow: import song and complete score where available, create reviewed Bass/Lead/Rhythm arrangements, validate, export, and verify game-compatible packaging. Preserve the canonical detailed roadmap, musical correctness, human review, licensing and private-library safety, and actual Product Reality gate. See `docs/OWNER_APPROVED_ROADMAP_2026-10-25.md`.
