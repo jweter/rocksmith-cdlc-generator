@@ -42,7 +42,7 @@ acceptance; existing score and timing authority is preserved.
 
 | ID | Status | Existing evidence | Gap and next slice |
 |---|---|---|---|
-| EXT-01 audit upstream source, release, dependencies, model licenses | PARTIAL | Upstream auto-cdlc pinned at reviewed commit `cd7826f6a05a9acf8ff1825d52af9e2656d27d01`; license-aware reference noted in `PROJECT_PLAN.md` | No written audit of its dependencies and model licenses. Next: a short audit document. |
+| EXT-01 audit upstream source, release, dependencies, model licenses | PARTIAL | Upstream auto-cdlc pinned at reviewed commit `cd7826f6a05a9acf8ff1825d52af9e2656d27d01`; license-aware reference noted in `PROJECT_PLAN.md` | Written audit in `docs/engineering/auto-cdlc-upstream-audit.md` (dependencies, copyleft and non-commercial terms, network behaviour). The licences of the Beat This and `kuielab_b_bass` weights are still unverified against their primary repositories, so this stays partial. |
 | EXT-02 isolated local Auto-CDLC environment | OWNER_GATED | `auto_cdlc_readiness.py`, `auto_cdlc_doctor_cli.py` (readiness only) | The upstream Python 3.13 model environment is deliberately not imported; installing it is a package install and a heavy-model decision, and this laptop has about 3 GiB free RAM against a 7 GiB gate. |
 | EXT-03 shared private benchmark corpus | PARTIAL | Same as CAN-01 to CAN-06 | Tracked there. |
 | EXT-04 head-to-head benchmark on identical recordings | SYNTHETIC_ONLY | #775 benchmark scores upstream and our output on the original sample clock | No real recording. Needs CAN-07. |
@@ -66,7 +66,7 @@ acceptance; existing score and timing authority is preserved.
 ## Order of work
 
 1. CAN-06 frozen split assigner (code implemented; needs the real family list from CAN-01).
-2. EXT-05 checked transcription boundary integration and EXT-01 upstream audit document.
+2. EXT-05 checked transcription boundary integration (#880 merged) and EXT-01 upstream audit document (this change).
 3. CAN-01, CAN-02 and CAN-05 sanitized inventory counts, run on the owner's machine.
 4. CAN-03 and CAN-04 extraction and normalization for one Tier A Bass, Lead and Rhythm song.
 5. EXT-07 first graded run of the approved Bass separator on the synthetic mixture.
