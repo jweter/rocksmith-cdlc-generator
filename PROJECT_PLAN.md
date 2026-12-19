@@ -256,6 +256,18 @@ profile `bass-guitar-drums-mix-v1` with the `BASS_NOTE_FROM_NON_BASS_SOURCE`
 leakage gate (#871, merge commit 8807878, 2026-12-18 12:52 UTC). All are
 synthetic fixtures only; no real-song accuracy is claimed.
 
+**Stem grader merged (2026-12-18).** `grade-stem` scores a candidate Bass stem
+against the mixture's exactly rendered isolated Bass, guitar and drums: SI-SDR
+>= 12 dB, rest leakage <= -25 dB and non-bass interference <= -20 dB, with
+truncated, wrong-format and silent stems refused (#873, merge commit e122866).
+Synthetic fixture only; it admits no model and proves nothing about real songs.
+The owner approved one candidate, `htdemucs_4s_onnx` (`htdemucs_fp16weights.onnx`,
+165,612,636 bytes, SHA-256
+d05c269d0178d2a72ad484b10b11dd370193fc923201c3b27a99f848745db70a,
+publisher-claimed MIT), which was downloaded outside the repository on
+2026-12-18 and not run: admission still needs 7 GiB available RAM, the
+`audio-separator` CLI (not installed) and a declared model manifest.
+
 **Next highest-value musical proof:** separately admit a resource-safe local
 Bass separator and measure validated note precision/recall and onset accuracy on
 the `mix` fixture under the same gates. Do not relax #612 acceptance, owner
