@@ -268,6 +268,16 @@ publisher-claimed MIT), which was downloaded outside the repository on
 2026-12-18 and not run: admission still needs 7 GiB available RAM, the
 `audio-separator` CLI (not installed) and a declared model manifest.
 
+**ONNX separator engine added, not run (2026-12-19).** `separate-bass --engine
+onnx-demucs` runs a pinned HT-Demucs `.onnx` file on the CPU with `onnxruntime`
+(not installed, not a core dependency) through the same admission gates as the
+`audio-separator` path: pinned SHA-256, declared-file manifest, rights
+confirmation, 7 GiB available RAM and 8 GiB free disk. Input must be 44.1 kHz
+16-bit and at most 45 s; output keeps the input's rate, channel count and length.
+DirectML is refused. Tests use an injected fake session, so they prove chunking,
+overlap-add, clock handling and admission only; an oracle session passes the stem
+grader and an unseparated-mix session fails it. No model quality is claimed.
+
 **Next highest-value musical proof:** separately admit a resource-safe local
 Bass separator and measure validated note precision/recall and onset accuracy on
 the `mix` fixture under the same gates. Do not relax #612 acceptance, owner

@@ -73,6 +73,13 @@ safe_local_bass_separator:
   reality_on_azathoth: "2026-11-21 read-only probe: 5.87 GiB available of 15.72 GiB total physical RAM; C drive 29.11 GiB free; Python and FFmpeg present; no audio-separator PATH command/default Python package; no cached model in two checked default cache locations; NO inference run"
   limitations: "No independent OS network sandbox; environment offline hints are NOT guaranteed download prevention. No continuous memory watchdog, GPU/child peak memory, calibrated separator quality, real-song note F1, guitar role separation or Rocksmith gameplay proof"
   next: "Finish automated safety tests and independent review, then choose an explicitly approved offline-capable model with license, dependency manifest and measured RAM before a short synthetic model trial"
+  alternative_runtime_onnx_demucs:
+    command: "cdlc separate-bass --engine onnx-demucs"
+    state: "Implemented and tested with an injected fake session only; the model has NEVER been run and onnxruntime is NOT installed"
+    eligibility: "Same pinned-SHA-256, manifest, rights, >=7 GiB RAM and >=8 GiB disk gates; requires the optional onnxruntime package instead of the audio-separator CLI; 44.1 kHz 16-bit mono/stereo input <=45 sec"
+    execution: "CPU provider only (DirectML refused); loading and inference run in a child process killed at the 30-900 second timeout; fixed 7.8 s segments with 25% overlap-add; output keeps the input rate, channel count and length"
+    approved_candidate: "htdemucs_fp16weights.onnx, 165612636 bytes, sha256 d05c269d0178d2a72ad484b10b11dd370193fc923201c3b27a99f848745db70a, publisher-claimed MIT, downloaded outside the repository on 2026-12-18 with owner approval"
+    unverified: "Separation quality (the stem grader measures it on the synthetic mixture only once a real run exists), real-song accuracy, network isolation and the publisher's MIT claim"
 
 synthetic_resource_telemetry:
   tracking_issues: [787, 612]

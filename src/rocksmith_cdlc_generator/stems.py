@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Protocol
@@ -14,6 +16,11 @@ from .hashing import sha256_file
 from .bass_separator_admission import inspect_bass_separator_readiness
 from .model_bundle_manifest import inspect_cached_model_bundle
 from .host_concurrency_admission import inspect_host_concurrency
+from .onnx_demucs import (
+    OnnxDemucsError,
+    SessionFactory,
+    separate_wav_to_bass_wav,
+)
 
 
 class StemSeparationError(RuntimeError):
@@ -141,6 +148,85 @@ class AudioSeparatorBassStemSeparator:
         )
 
 
+_REASON_CODE = re.compile(r"^[A-Z][A-Z0-9_]{2,60}$")
+
+
+class OnnxDemucsBassStemSeparator:
+    """Local CPU HT-Demucs ONNX adapter for a pinned, already cached model file.
+
+    Needs `onnxruntime`, which is not a core dependency. It only runs after the same
+    explicit admission as the audio-separator path and never uses a GPU provider.
+    """
+
+    name = "onnx-demucs"
+
+    def __init__(
+        self, *, model: str, model_file_dir: Path | None = None,
+        execution_authorized: bool = False, session_factory: SessionFactory | None = None,
+        timeout_seconds: int = 240,
+    ) -> None:
+        if not model.strip():
+            raise ValueError("A source-separation model filename is required")
+        if not 30 <= timeout_seconds <= 900:
+            raise ValueError("Separator timeout must be between 30 and 900 seconds")
+        self.timeout_seconds = timeout_seconds
+        self.model = model
+        self.model_file_dir = Path(model_file_dir).resolve() if model_file_dir else None
+        self.execution_authorized = execution_authorized
+        # An injected factory is an in-process, caller-controlled session (tests, embedding);
+        # the default runs in a terminable child process so the timeout is enforceable.
+        self.session_factory = session_factory
+
+    def separate(self, audio_path: Path, output_path: Path) -> StemArtifact:
+        if not self.execution_authorized or self.model_file_dir is None:
+            raise StemSeparationError("Explicit cached-model admission and execution consent required")
+        audio_path = audio_path.resolve()
+        if not audio_path.is_file():
+            raise FileNotFoundError(audio_path)
+        model_path = self.model_file_dir / self.model
+        host = inspect_host_concurrency()
+        if not host.admitted:
+            raise StemSeparationError(host.code)
+        output_path = output_path.resolve()
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        if self.session_factory is not None:
+            try:
+                separate_wav_to_bass_wav(audio_path, output_path, self.session_factory, model_path)
+            except OnnxDemucsError as exc:
+                raise StemSeparationError(str(exc)) from exc
+        else:
+            self._run_worker(audio_path, output_path, model_path)
+        return StemArtifact(
+            instrument="bass", path=str(output_path), engine=self.name,
+            model=self.model, sample_rate_hz=44100,
+        )
+
+    def _worker_command(self, audio_path: Path, output_path: Path, model_path: Path) -> list[str]:
+        return [
+            sys.executable, "-m", "rocksmith_cdlc_generator.onnx_demucs",
+            str(audio_path), str(output_path), str(model_path),
+        ]
+
+    def _run_worker(self, audio_path: Path, output_path: Path, model_path: Path) -> None:
+        """Run loading and every inference call in a child that is killed at the deadline."""
+        try:
+            result = subprocess.run(
+                self._worker_command(audio_path, output_path, model_path),
+                capture_output=True, text=True, timeout=self.timeout_seconds, check=False,
+                env={**os.environ, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"},
+            )
+        except subprocess.TimeoutExpired as exc:
+            output_path.unlink(missing_ok=True)
+            raise StemSeparationError("LOCAL_SEPARATOR_TIMEOUT") from exc
+        if result.returncode != 0:
+            # Only a stable reason code from our own worker is relayed; model logs and
+            # tracebacks (which may hold private paths) are never propagated.
+            code = result.stdout.strip().splitlines()[-1] if result.stdout.strip() else ""
+            raise StemSeparationError(
+                code if _REASON_CODE.fullmatch(code) else "LOCAL_SEPARATOR_PROCESS_FAILED"
+            )
+
+
 def separate_project_bass(
     project_dir: Path,
     *,
@@ -152,6 +238,8 @@ def separate_project_bass(
     model_rights_confirmed: bool = False,
     execute: bool = False,
     timeout_seconds: int = 240,
+    engine: str = "audio-separator",
+    onnx_session_factory: SessionFactory | None = None,
 ) -> StemArtifact:
     """Run a *short* explicitly approved local separation; never a silent download.
 
@@ -165,6 +253,7 @@ def separate_project_bass(
         model_manifest_path=model_manifest_path,
         expected_model_sha256=expected_model_sha256,
         model_rights_confirmed=model_rights_confirmed,
+        runtime=engine,
     )
     if not execute:
         raise StemSeparationError("LOCAL_SEPARATOR_EXECUTION_NOT_AUTHORIZED")
@@ -186,10 +275,19 @@ def separate_project_bass(
     original_hash = readiness.source_sha256
     assert original_hash is not None
 
-    separator = AudioSeparatorBassStemSeparator(
-        model=model, use_directml=use_directml, model_file_dir=cache,
-        timeout_seconds=timeout_seconds, execution_authorized=True,
-    )
+    separator: BassStemSeparator
+    if engine == "onnx-demucs":
+        if use_directml:
+            raise StemSeparationError("DIRECTML_NOT_SUPPORTED_FOR_ONNX_DEMUCS")
+        separator = OnnxDemucsBassStemSeparator(
+            model=model, model_file_dir=cache, execution_authorized=True,
+            session_factory=onnx_session_factory, timeout_seconds=timeout_seconds,
+        )
+    else:
+        separator = AudioSeparatorBassStemSeparator(
+            model=model, use_directml=use_directml, model_file_dir=cache,
+            timeout_seconds=timeout_seconds, execution_authorized=True,
+        )
     # Keep previously validated output untouched until a new, fully
     # validated stem AND provenance receipt are ready in private staging.
     with tempfile.TemporaryDirectory(prefix="bass-separation-staging-", dir=output_dir) as staged_dir:
