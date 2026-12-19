@@ -85,3 +85,36 @@ def test_review_flags_low_confidence_notes() -> None:
     review = review_bass_transcription(transcription)
     assert review.status == "WARNING"
     assert review.review_required_count == 1
+
+
+@pytest.mark.parametrize("field,value", [
+    ("schema_version", 2),
+    ("engine", "other"),
+    ("engine_version", None),
+    ("source_sha256", None),
+    ("source_sha256", "0" * 64),
+])
+def test_checked_transcription_rejects_provenance(
+    tmp_path: Path, field: str, value: object
+) -> None:
+    import hashlib
+
+    from rocksmith_cdlc_generator.transcription import transcribe_checked
+
+    audio = tmp_path / "bass.wav"
+    audio.write_bytes(b"synthetic")
+    result = _fixture()
+    result.source_sha256 = hashlib.sha256(b"synthetic").hexdigest()
+
+    class Engine:
+        name = "test"
+        version: str | None = "1"
+
+        def transcribe(self, audio_path: Path) -> BassTranscription:
+            assert audio_path == audio
+            return result
+
+    assert transcribe_checked(Engine(), audio) == result
+    setattr(result, field, value)
+    with pytest.raises(ValueError):
+        transcribe_checked(Engine(), audio)

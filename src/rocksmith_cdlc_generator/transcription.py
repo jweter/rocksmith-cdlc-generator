@@ -85,3 +85,26 @@ def write_notes_csv(transcription: BassTranscription, destination: Path) -> None
                     str(note.review_required).lower(),
                 ]
             )
+
+TRANSCRIPTION_INTERFACE_VERSION = 1
+
+
+def transcribe_checked(engine: BassTranscriber, audio_path: Path) -> BassTranscription:
+    """Version-one adapter boundary; reject missing or inconsistent provenance."""
+    import hashlib
+
+    if not engine.name or not engine.version:
+        raise ValueError("Transcription engine identity and version are required")
+    with audio_path.open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
+    result = BassTranscription.model_validate(engine.transcribe(audio_path).model_dump())
+    if result.schema_version != TRANSCRIPTION_INTERFACE_VERSION:
+        raise ValueError("Unsupported transcription schema version")
+    if result.engine != engine.name or result.engine_version != engine.version:
+        raise ValueError("Transcription engine provenance mismatch")
+    if result.source_sha256 != digest:
+        raise ValueError("Transcription source provenance mismatch")
+    with audio_path.open("rb") as source:
+        if hashlib.file_digest(source, "sha256").hexdigest() != digest:
+            raise ValueError("Transcription source changed during execution")
+    return result
