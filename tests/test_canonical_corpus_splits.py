@@ -84,6 +84,41 @@ def test_batch_leakage_verifies_manifest_only_once(monkeypatch: pytest.MonkeyPat
     assert calls == 1
 
 
+def test_leakage_check_rejects_empty_duplicate_and_incomplete_batches() -> None:
+    records = _records(range(2))
+    manifest = freeze_splits(records, "corpus-2026-12")
+    with pytest.raises(SplitError, match="At least one"):
+        check_no_leakage(manifest, [])
+    with pytest.raises(SplitError, match="Duplicate"):
+        check_no_leakage(manifest, [records[0], records[0]])
+    with pytest.raises(SplitError, match="version"):
+        check_no_leakage(manifest, [SongRecord(records[0].family_id, " ", "bass")])
+
+
+@pytest.mark.parametrize("fractions", [(float("nan"), 0.2, 0.2), (float("inf"), 0.2, 0.2)])
+def test_nonfinite_split_fractions_refused(fractions: tuple[float, float, float]) -> None:
+    with pytest.raises(SplitError, match="Fractions"):
+        freeze_splits(_records(range(2)), "corpus-2026-12", fractions)
+
+
+def test_recomputed_manifest_digest_cannot_hide_invalid_metadata() -> None:
+    from rocksmith_cdlc_generator.canonical_corpus_splits import _canonical_digest
+
+    manifest = freeze_splits(_records(range(2)), "corpus-2026-12")
+    for updates in (
+        {"counts": {s: 999 for s in SPLITS}},
+        {"generation": 0},
+        {"generation": 2, "parent_digest": None},
+        {"salt_label": "private song"},
+        {"unexpected": "extra"},
+        {"assignments": {}, "counts": {s: 0 for s in SPLITS}},
+    ):
+        tampered = {**manifest, **updates}
+        tampered["digest"] = _canonical_digest({k: v for k, v in tampered.items() if k != "digest"})
+        with pytest.raises(SplitError):
+            verify_manifest(tampered)
+
+
 def test_assignment_is_deterministic_and_independent_of_input_order() -> None:
     records = _records(range(40))
     a = freeze_splits(records, "corpus-2026-12")

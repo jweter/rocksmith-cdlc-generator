@@ -57,13 +57,17 @@ def opaque_family_id(family_key: str, secret: str) -> str:
 
 
 def _validate_fractions(fractions: tuple[float, float, float]) -> None:
-    if len(fractions) != 3 or any(f <= 0 for f in fractions) or abs(sum(fractions) - 1.0) > 1e-9:
+    if (
+        len(fractions) != 3
+        or any(not isinstance(f, (int, float)) or isinstance(f, bool) or not 0 < f <= 1 for f in fractions)
+        or abs(sum(fractions) - 1.0) > 1e-9
+    ):
         raise SplitError("Fractions must be three positive numbers that sum to 1")
 
 
 def assign_family(family_id: str, salt_label: str, fractions: tuple[float, float, float]) -> str:
     """Deterministic split for one family; independent of every other family."""
-    if not _FAMILY_ID.fullmatch(family_id):
+    if not isinstance(family_id, str) or not _FAMILY_ID.fullmatch(family_id):
         raise SplitError("Family identifiers must be opaque 64-character lowercase hex digests")
     _validate_fractions(fractions)
     digest = hashlib.sha256(f"{salt_label}|{family_id}".encode()).digest()
@@ -84,9 +88,12 @@ def _families(records: list[SongRecord]) -> list[str]:
     if not records:
         raise SplitError("At least one song record is required")
     for record in records:
-        if not _FAMILY_ID.fullmatch(record.family_id):
+        if not isinstance(record.family_id, str) or not _FAMILY_ID.fullmatch(record.family_id):
             raise SplitError("Family identifiers must be opaque 64-character lowercase hex digests")
-        if not record.version_id.strip() or not record.arrangement.strip():
+        if (
+            not isinstance(record.version_id, str) or not record.version_id.strip()
+            or not isinstance(record.arrangement, str) or not record.arrangement.strip()
+        ):
             raise SplitError("Each record needs a version and an arrangement")
     keys = [(r.family_id, r.version_id, r.arrangement) for r in records]
     if len(set(keys)) != len(keys):
@@ -119,7 +126,7 @@ def freeze_splits(
     fractions: tuple[float, float, float] = DEFAULT_FRACTIONS,
 ) -> dict[str, object]:
     """Assign every family and return the digest-bound manifest (generation 1)."""
-    if not _LABEL.fullmatch(salt_label):
+    if not isinstance(salt_label, str) or not _LABEL.fullmatch(salt_label):
         raise SplitError("The salt label must be 3-64 characters of letters, digits, '.', '_' or '-'")
     _validate_fractions(fractions)
     assignments = {f: assign_family(f, salt_label, fractions) for f in _families(records)}
@@ -128,24 +135,43 @@ def freeze_splits(
 
 def verify_manifest(manifest: dict[str, object]) -> None:
     """Refuse a manifest whose digest, schema or assignments do not hold together."""
-    try:
-        if manifest["schema"] != SCHEMA:
-            raise SplitError("Unknown manifest schema")
-        body = {k: v for k, v in manifest.items() if k != "digest"}
-        if manifest["digest"] != _canonical_digest(body):
-            raise SplitError("The manifest digest does not match its contents")
-        assignments = manifest["assignments"]
-        fractions = tuple(manifest["fractions"])  # type: ignore[arg-type]
-        salt = manifest["salt_label"]
-    except (KeyError, TypeError) as exc:
-        raise SplitError("The manifest is malformed") from exc
-    if not isinstance(assignments, dict) or not isinstance(salt, str) or len(fractions) != 3:
+    fields = {"schema", "salt_label", "fractions", "generation", "parent_digest", "assignments", "counts", "digest"}
+    if not isinstance(manifest, dict) or set(manifest) != fields:
         raise SplitError("The manifest is malformed")
+    if manifest["schema"] != SCHEMA:
+        raise SplitError("Unknown manifest schema")
+    body = {k: v for k, v in manifest.items() if k != "digest"}
+    if manifest["digest"] != _canonical_digest(body):
+        raise SplitError("The manifest digest does not match its contents")
+    assignments = manifest["assignments"]
+    raw_fractions = manifest["fractions"]
+    salt = manifest["salt_label"]
+    generation = manifest["generation"]
+    parent = manifest["parent_digest"]
+    counts = manifest["counts"]
+    if not isinstance(assignments, dict) or not assignments or not isinstance(raw_fractions, list):
+        raise SplitError("The manifest is malformed")
+    if not isinstance(salt, str) or not _LABEL.fullmatch(salt):
+        raise SplitError("The manifest salt label is invalid")
+    fractions = tuple(raw_fractions)
+    _validate_fractions(fractions)  # type: ignore[arg-type]
+    if type(generation) is not int or generation < 1:
+        raise SplitError("The manifest generation is invalid")
+    if generation == 1:
+        if parent is not None:
+            raise SplitError("The first manifest must not have a parent digest")
+    elif not isinstance(parent, str) or not _FAMILY_ID.fullmatch(parent):
+        raise SplitError("An extended manifest needs a parent digest")
+
+    expected_counts = {split: 0 for split in SPLITS}
     for family, split in assignments.items():
-        if split not in SPLITS or not _FAMILY_ID.fullmatch(str(family)):
+        if split not in SPLITS or not isinstance(family, str) or not _FAMILY_ID.fullmatch(family):
             raise SplitError("The manifest holds an invalid assignment")
         if split != assign_family(family, salt, fractions):  # type: ignore[arg-type]
             raise SplitError("An assignment disagrees with the deterministic rule")
+        expected_counts[split] += 1
+    if not isinstance(counts, dict) or counts != expected_counts or any(type(n) is not int for n in counts.values()):
+        raise SplitError("The manifest counts disagree with its assignments")
 
 
 def _lookup_verified_split(assignments: dict[str, str], family_id: str) -> str:
@@ -181,6 +207,7 @@ def extend_splits(manifest: dict[str, object], records: list[SongRecord]) -> dic
 def check_no_leakage(manifest: dict[str, object], records: list[SongRecord]) -> dict[str, int]:
     """Prove each family, version and arrangement sits in exactly one split; return counts."""
     verify_manifest(manifest)
+    _families(records)
     assignments = manifest["assignments"]
     placed: dict[tuple[str, str, str], str] = {}
     family_split: dict[str, str] = {}
