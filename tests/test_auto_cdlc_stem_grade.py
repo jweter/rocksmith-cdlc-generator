@@ -92,8 +92,23 @@ def test_the_three_stems_are_distinct_and_same_length(stems: dict[str, array]) -
 def test_the_isolated_bass_passes_with_every_gate_reported(
     fixture_dir: Path, stems: dict[str, array], tmp_path: Path
 ) -> None:
-    report = grade_bass_stem(fixture_dir, _write(tmp_path / "bass.wav", stems["bass"]))
+    stem_path = _write(tmp_path / "bass.wav", stems["bass"])
+    report = grade_bass_stem(fixture_dir, stem_path)
     assert report["verdict"] == "PASS" and report["failure_reasons"] == []
+    assert report["schema"] == "rocksmith-bass-stem-grade/v2"
+    truth = json.loads((fixture_dir / "fixture.json").read_text(encoding="utf-8"))
+    truth_digest = hashlib.sha256(
+        json.dumps(truth, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    assert report["input_sha256"] == {
+        "fixture_wav": MIX_WAV_SHA256,
+        "fixture_truth_canonical_json": truth_digest,
+        "candidate_stem_wav": hashlib.sha256(stem_path.read_bytes()).hexdigest(),
+    }
+    assert report["reference_stem_sha256"] == {
+        name: hashlib.sha256(render_stem_wav(name)).hexdigest()
+        for name in ("bass", "guitar", "drums")
+    }
     assert report["si_sdr_db"] >= SI_SDR_MIN_DB  # type: ignore[operator]
     assert report["rest_leakage_db"] <= REST_LEAKAGE_MAX_DB  # type: ignore[operator]
     assert report["non_bass_interference_db"] <= INTERFERENCE_MAX_DB  # type: ignore[operator]
@@ -101,6 +116,38 @@ def test_the_isolated_bass_passes_with_every_gate_reported(
     assert report["separator_model_quality_proven"] is False
     assert report["real_song_accuracy_proven"] is False
     assert report["rest_windows"] == 1
+
+
+def test_candidate_digest_binds_scored_snapshot_even_if_path_is_replaced(
+    fixture_dir: Path, stems: dict[str, array], tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from rocksmith_cdlc_generator import auto_cdlc_stem_grade as grader
+
+    stem_path = _write(tmp_path / "candidate.wav", stems["bass"])
+    original_digest = hashlib.sha256(stem_path.read_bytes()).hexdigest()
+    original_orthonormal = grader._orthonormal
+
+    def replace_before_scoring(vectors: list[array]) -> list[array]:
+        _write(stem_path, stems["guitar"])
+        return original_orthonormal(vectors)
+
+    monkeypatch.setattr(grader, "_orthonormal", replace_before_scoring)
+    report = grade_bass_stem(fixture_dir, stem_path)
+
+    assert report["verdict"] == "PASS"
+    assert report["input_sha256"] == {
+        "fixture_wav": MIX_WAV_SHA256,
+        "fixture_truth_canonical_json": hashlib.sha256(
+            json.dumps(
+                json.loads((fixture_dir / "fixture.json").read_text(encoding="utf-8")),
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest(),
+        "candidate_stem_wav": original_digest,
+    }
+    assert hashlib.sha256(stem_path.read_bytes()).hexdigest() != original_digest
 
 
 def test_a_quiet_but_clean_stem_is_not_punished_for_gain(
