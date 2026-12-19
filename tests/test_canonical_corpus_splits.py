@@ -59,6 +59,31 @@ def test_every_version_and_arrangement_of_a_family_lands_in_one_split() -> None:
         assert {split_for(manifest, family)} <= set(SPLITS)
 
 
+def test_batch_leakage_verifies_manifest_only_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rocksmith_cdlc_generator import canonical_corpus_splits as splits
+
+    records = _records(range(120))
+    manifest = freeze_splits(records, "corpus-2026-12")
+    expected = {s: 0 for s in SPLITS}
+    for record in records:
+        expected[assign_family(record.family_id, "corpus-2026-12", FRACTIONS)] += 1
+    calls = 0
+
+    def counted_verify(value: dict[str, object]) -> None:
+        nonlocal calls
+        calls += 1
+        verify_manifest(value)
+
+    monkeypatch.setattr(splits, "verify_manifest", counted_verify)
+    assert check_no_leakage(manifest, records) == expected
+    assert calls == 1
+    # The batch fast path still fails closed when a later family is unknown.
+    calls = 0
+    with pytest.raises(SplitError, match="extend"):
+        check_no_leakage(manifest, [*records[:3], *_records(range(120, 121))])
+    assert calls == 1
+
+
 def test_assignment_is_deterministic_and_independent_of_input_order() -> None:
     records = _records(range(40))
     a = freeze_splits(records, "corpus-2026-12")

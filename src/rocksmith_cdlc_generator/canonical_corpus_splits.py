@@ -16,13 +16,13 @@ This protects benchmark integrity only. It says nothing about engine accuracy.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
 import hmac
 import json
-from pathlib import Path
 import re
 import sys
+from dataclasses import dataclass
+from pathlib import Path
 
 from .corpus_differential_harness import (
     CorpusDifferentialHarnessError,
@@ -148,13 +148,17 @@ def verify_manifest(manifest: dict[str, object]) -> None:
             raise SplitError("An assignment disagrees with the deterministic rule")
 
 
+def _lookup_verified_split(assignments: dict[str, str], family_id: str) -> str:
+    """Look up one family only after the caller has verified the manifest."""
+    if family_id not in assignments:
+        raise SplitError("The family is not in the frozen manifest; extend it instead")
+    return assignments[family_id]
+
+
 def split_for(manifest: dict[str, object], family_id: str) -> str:
     """Split of a family in a verified manifest; unknown families are refused, not guessed."""
     verify_manifest(manifest)
-    assignments = manifest["assignments"]
-    if family_id not in assignments:  # type: ignore[operator]
-        raise SplitError("The family is not in the frozen manifest; extend it instead")
-    return assignments[family_id]  # type: ignore[index,return-value]
+    return _lookup_verified_split(manifest["assignments"], family_id)  # type: ignore[arg-type]
 
 
 def extend_splits(manifest: dict[str, object], records: list[SongRecord]) -> dict[str, object]:
@@ -177,10 +181,11 @@ def extend_splits(manifest: dict[str, object], records: list[SongRecord]) -> dic
 def check_no_leakage(manifest: dict[str, object], records: list[SongRecord]) -> dict[str, int]:
     """Prove each family, version and arrangement sits in exactly one split; return counts."""
     verify_manifest(manifest)
+    assignments = manifest["assignments"]
     placed: dict[tuple[str, str, str], str] = {}
     family_split: dict[str, str] = {}
     for record in records:
-        split = split_for(manifest, record.family_id)
+        split = _lookup_verified_split(assignments, record.family_id)  # type: ignore[arg-type]
         if family_split.setdefault(record.family_id, split) != split:
             raise SplitError("A family appears in more than one split")
         key = (record.family_id, record.version_id, record.arrangement)
