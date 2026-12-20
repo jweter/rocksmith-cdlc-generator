@@ -434,7 +434,7 @@ class ArrangementPreviewSongWorkspaceWindow(TimingReviewSongWorkspaceWindow):
                     fill = PALETTE.accent
                     outline = PALETTE.text
                     outline_width = 3
-                elif note.review_required:
+                elif note.needs_review:
                     fill = PALETTE.warning
                     outline = PALETTE.warning
                     outline_width = 2
@@ -452,7 +452,7 @@ class ArrangementPreviewSongWorkspaceWindow(TimingReviewSongWorkspaceWindow):
                     outline=outline,
                 )
                 if note.string_index is not None and note.fret is not None and x2 - x1 > 28:
-                    text_fill = PALETTE.canvas if note.review_required and not selected_review else PALETTE.text
+                    text_fill = PALETTE.canvas if note.needs_review and not selected_review else PALETTE.text
                     canvas.create_text(
                         (x1 + x2) / 2,
                         center,
@@ -654,7 +654,7 @@ class ArrangementPreviewSongWorkspaceWindow(TimingReviewSongWorkspaceWindow):
                 continue
             x = left + (right - left) * note.fret / max_fret
             y = top + (bottom - top) * note.string_index / max(strings - 1, 1)
-            fill = PALETTE.warning if note.review_required else PALETTE.accent
+            fill = PALETTE.warning if note.needs_review else PALETTE.accent
             canvas.create_oval(x - 8, y - 8, x + 8, y + 8, fill=fill, outline=PALETTE.text, width=2)
             canvas.create_text(x, y, text=str(note.fret), fill=PALETTE.canvas, font=("Segoe UI", 8, "bold"))
 

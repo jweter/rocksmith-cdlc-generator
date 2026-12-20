@@ -27,11 +27,16 @@ def test_fretboard_missing_tuning_is_explicit_and_draws_no_strings():
 def test_fretboard_does_not_draw_physically_impossible_guitar_note():
     """The real GUI canvas must consume the same exact-pitch proof as its state."""
     down_tuned = [38, 43, 48, 53, 57, 62]
-    note_ok = SimpleNamespace(
+    from rocksmith_cdlc_generator.song_preview import PreviewNoteEvent
+
+    class CanvasNote(SimpleNamespace):
+        needs_review = PreviewNoteEvent.needs_review
+
+    note_ok = CanvasNote(
         start_seconds=1.0, end_seconds=1.3,
         midi=62, string_index=5, fret=0, review_required=True,
     )
-    note_wrong = SimpleNamespace(
+    note_wrong = CanvasNote(
         start_seconds=1.0, end_seconds=1.3,
         midi=64, string_index=5, fret=0, review_required=True,
     )

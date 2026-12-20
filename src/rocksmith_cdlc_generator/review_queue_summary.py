@@ -41,10 +41,9 @@ class ReviewQueueSummary(BaseModel):
 def summarize_preview_review_queue(queue: PreviewReviewQueue) -> ReviewQueueSummary:
     """Group review-required events and expose overlapping review reasons.
 
-    Every queue item already carries an explicit source-level ``review_required`` flag,
-    so ``event_review_required`` is always counted. Additional reason counters describe
-    facts that coexist with that flag; they are not treated as the cause of queue
-    membership. In particular, ``symbolic_unverified`` may be incidental to a tie or
+    Queue membership requires an explicit source-level review flag or a missing
+    physical position. Count the two independently, without labeling missing positions
+    as explicit source flags. In particular, ``symbolic_unverified`` may be incidental to a tie or
     other independent event-review condition and must not be suppressed merely because
     a whole source track later receives provenance acceptance.
 
@@ -62,7 +61,8 @@ def summarize_preview_review_queue(queue: PreviewReviewQueue) -> ReviewQueueSumm
     unresolved_total = 0
 
     for item in queue.items:
-        reason_totals["event_review_required"] += 1
+        if item.event_review_required:
+            reason_totals["event_review_required"] += 1
         if item.trust_class is SourceTrustClass.symbolic_unverified:
             reason_totals["symbolic_unverified"] += 1
         unresolved = item.string_index is None or item.fret is None
