@@ -17,6 +17,7 @@ from .project import create_project
 from .project_creation_draft import clear_draft, load_draft, save_draft
 from .project_creation_metadata import suggest_project_metadata
 from .project_score import register_project_score
+from .score_inventory import inventory_score
 from .score_mapping_review import confirm_score_mapping
 from .score_mapping_status_presentation import MappingRoleStatusPresentation, present_mapping_role_status
 from .score_source import ArrangementRole, ProjectScoreSource
@@ -387,7 +388,7 @@ class DesktopApp(tk.Tk):
                 result = operation()
             except Exception as exc:  # GUI boundary: surface useful failure without crashing the app.
                 details = traceback.format_exc()
-                self.after(0, lambda: self._background_failed(exc, details))
+                self.after(0, lambda error=exc: self._background_failed(error, details))
                 return
             self.after(0, lambda: self._background_succeeded(result, on_success))
 
@@ -508,6 +509,18 @@ class DesktopApp(tk.Tk):
             dialog.destroy()
 
             def operation() -> Path:
+                if score_path is not None:
+                    # A supported extension does not establish that its contents
+                    # can be imported. Use the same parser as registration before
+                    # creating the named folder or copying the recording.
+                    try:
+                        inventory_score(score_path)
+                    except Exception as exc:
+                        raise ValueError(
+                            "Cannot read the complete score. Reopen New Project and "
+                            "choose a valid supported score or check the parser setup. "
+                            "Your draft is retained; no project was created."
+                        ) from exc
                 project = create_project(
                     audio=audio_path,
                     projects_root=Path(values["root"]),
