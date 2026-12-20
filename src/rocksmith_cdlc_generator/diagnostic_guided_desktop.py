@@ -33,7 +33,7 @@ def workflow_diagnostic_key(project: Path | None, headline: str, detail: str) ->
 
 
 class LiveDiagnosticsGuidedDesktopApp(GuidedDesktopApp):
-    """Guided product shell with always-visible Product Reality diagnostics."""
+    """Guided product shell with compact, expandable Product Reality diagnostics."""
 
     def __init__(self) -> None:
         self._active_diagnostic_task = ""
@@ -157,10 +157,21 @@ class LiveDiagnosticsGuidedDesktopApp(GuidedDesktopApp):
         header.pack(fill="x")
         ttk.Label(
             header,
-            text="Testing view — recent operational events only; no audio or score contents are logged.",
+            text="Recent operational events",
             style="Surface.TLabel",
         ).pack(side="left")
         ttk.Button(header, text="Open full Activity Log", command=self._show_full_activity_log).pack(side="right")
+        self.live_diagnostics_toggle = ttk.Button(
+            header, text="Show details", command=self._toggle_live_diagnostics,
+        )
+        self.live_diagnostics_toggle.pack(side="right", padx=(0, 6))
+        self.live_diagnostics_summary = ttk.Label(
+            frame,
+            text="No recent diagnostic events. Open details or the Activity Log as needed.",
+            wraplength=560,
+            justify="left",
+        )
+        self.live_diagnostics_summary.pack(fill="x", pady=(4, 0))
 
         self.live_diagnostics_text = tk.Text(
             frame,
@@ -172,7 +183,28 @@ class LiveDiagnosticsGuidedDesktopApp(GuidedDesktopApp):
             padx=10,
             pady=8,
         )
-        self.live_diagnostics_text.pack(fill="x", pady=(6, 0))
+        # Keep collecting operational evidence while details are collapsed.
+
+    def _toggle_live_diagnostics(self) -> None:
+        widget = self.live_diagnostics_text
+        if widget.winfo_manager():
+            widget.pack_forget()
+            self.live_diagnostics_toggle.configure(text="Show details")
+        else:
+            widget.pack(fill="x", pady=(6, 0))
+            self.live_diagnostics_toggle.configure(text="Hide details")
+
+    def _update_live_diagnostics_summary(self, line: str | None) -> None:
+        # Bound the preview, not the underlying log; multiline errors and paths
+        # must not reclaim the space the collapsed panel is meant to free.
+        if not hasattr(self, "live_diagnostics_summary"):
+            return
+        summary = " ".join(line.split()) if line else ""
+        if len(summary) > 110:
+            summary = summary[:107] + "..."
+        self.live_diagnostics_summary.configure(
+            text=summary or "No recent diagnostic events. Open details or the Activity Log as needed.",
+        )
 
     def _create_printed_score_project(self) -> None:
         request = ask_printed_score_project_request(self)
@@ -423,6 +455,7 @@ class LiveDiagnosticsGuidedDesktopApp(GuidedDesktopApp):
             widget.delete("1.0", f"{lines - 8}.0")
         widget.see("end")
         widget.configure(state="disabled")
+        self._update_live_diagnostics_summary(line)
 
     def _render_persisted_diagnostics(self) -> None:
         if not hasattr(self, "live_diagnostics_text"):
@@ -436,6 +469,7 @@ class LiveDiagnosticsGuidedDesktopApp(GuidedDesktopApp):
         else:
             widget.insert("end", "No project diagnostics recorded yet.\n")
         widget.configure(state="disabled")
+        self._update_live_diagnostics_summary(lines[-1] if lines else None)
 
     def _log(self, message: str) -> None:
         line = format_diagnostic_line(message)
