@@ -153,7 +153,7 @@ def summarize_measure_fingering(
     return MeasureFretSummary(
         measure_number=measure.number,
         event_count=len(notes),
-        review_required_count=sum(note.review_required for note in notes),
+        review_required_count=sum(note.needs_review for note in notes),
         unresolved_position_count=sum(
             note.string_index is None or note.fret is None for note in notes
         ),
