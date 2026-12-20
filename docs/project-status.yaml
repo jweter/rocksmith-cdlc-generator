@@ -1,6 +1,6 @@
 schema_version: 1
 project: rocksmith-cdlc-generator
-updated_at: "2026-12-20"  # #391 step 1 registration
+updated_at: "2026-12-20"  # #391 step 1 registration and PR #900 continuity reconciliation
 status_source: "Verified repository state plus PROJECT_PLAN.md. This is a continuity cache; live GitHub state, code, CI, and the canonical roadmap outrank it."
 
 product:
@@ -912,3 +912,10 @@ score_registration_format_guard:
   not_done: "Native GP7/8 (.gp) and GP6 (.gpx) import itself -- UAT-004's actual first checkbox -- is not implemented. PyGuitarPro (the only Guitar Pro dependency in pyproject.toml) supports GP3-5; it does not parse the newer formats. No real modern GP/GPX test fixture exists in this repo (policy forbids committing real score files), so attempting a parser without one risks exactly what the issue warns against: silently discarding or mis-reading notes. Needs either a different/updated parsing library, licensed format documentation, or an owner-supplied synthetic fixture before that work can be verified rather than guessed at."
 
 uat_014_review_accounting: {"issue":884,"status":"Partial remediation only; packaged Windows Product Reality acceptance pending.","behavior":"Missing string or fret now includes a note in review navigation, highlights and bar totals even without a source flag. Overlapping reasons count once; persisted flags remain unchanged.","verification":"PR #892 records 12 direct Python test passes across preview, EOF measure and review summary tests, including lead/rhythm/bass. Not full pytest, audio synchronization or gameplay acceptance."}
+
+printed_notation_drum_backing_candidate:
+  tracking_issue: 429
+  state: "Backing mode 2 candidate implemented in PR #900; exact-head CI/review pending."
+  scope: "Deterministic click plus synthesized kick, snare and closed-hat WAV renderer shares the chart tempo map and count-in clock; synthetic regression coverage for repeatability and downbeat alignment."
+  remaining: "CLI and desktop integration, harmonic backing, target-part guide, per-layer mixing, OMR, multi-page songs and measure loops remain unimplemented. No product acceptance claimed."
+  continuation: "Finish N5 integration and qualification per docs/printed-notation-tab-practice-mode.md without displacing the owner UAT remediation priority."
