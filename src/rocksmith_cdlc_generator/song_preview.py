@@ -31,6 +31,11 @@ class PreviewNoteEvent(BaseModel):
     review_required: bool
 
     @property
+    def needs_review(self) -> bool:
+        """A source flag or an unresolved playable position requires review."""
+        return self.review_required or self.string_index is None or self.fret is None
+
+    @property
     def end_seconds(self) -> float:
         return self.start_seconds + self.duration_seconds
 
@@ -96,6 +101,8 @@ class PreviewReviewItem(BaseModel):
     techniques: list[str] = Field(default_factory=list)
     import_confidence: float = Field(ge=0, le=1)
     trust_class: SourceTrustClass
+    # Legacy queue items always originated from an explicit event flag.
+    event_review_required: bool = True
 
 
 class PreviewReviewQueue(BaseModel):
@@ -277,7 +284,7 @@ def build_preview_timeline_window(
                     else None
                 ),
                 notes=notes,
-                review_required_count=sum(note.review_required for note in notes),
+                review_required_count=sum(note.needs_review for note in notes),
             )
         )
 
@@ -290,7 +297,7 @@ def build_preview_timeline_window(
 
 
 def build_preview_review_queue(snapshot: SongPreviewSnapshot) -> PreviewReviewQueue:
-    """Return all review-required notes in deterministic cross-arrangement order.
+    """Return flagged or unpositioned notes in deterministic cross-arrangement order.
 
     Chronological position is primary so next/previous navigation follows the song.
     At the same onset, lower-confidence events are surfaced first, then Lead/Rhythm/Bass
@@ -301,7 +308,7 @@ def build_preview_review_queue(snapshot: SongPreviewSnapshot) -> PreviewReviewQu
     items: list[PreviewReviewItem] = []
     for arrangement in snapshot.arrangements:
         for note in arrangement.notes:
-            if not note.review_required:
+            if not note.needs_review:
                 continue
             items.append(
                 PreviewReviewItem(
@@ -318,6 +325,7 @@ def build_preview_review_queue(snapshot: SongPreviewSnapshot) -> PreviewReviewQu
                     techniques=list(note.techniques),
                     import_confidence=note.import_confidence,
                     trust_class=note.trust_class,
+                    event_review_required=note.review_required,
                 )
             )
 
