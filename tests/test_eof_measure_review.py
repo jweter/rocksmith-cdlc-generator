@@ -104,6 +104,7 @@ def test_measure_fret_summary_preserves_observed_positions_without_optimizing() 
     assert third.min_fret == 9
     assert third.max_fret == 9
     assert third.unresolved_position_count == 1
+    assert third.review_required_count == 1
 
 
 def test_notes_for_measure_uses_onset_ownership() -> None:
