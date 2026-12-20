@@ -156,6 +156,15 @@ def build_parser() -> argparse.ArgumentParser:
     import_xml.add_argument("--instrument", choices=["bass", "lead", "rhythm"], default="bass", help="Arrangement role to import")
     import_xml.add_argument("--part-index", type=int, help="Explicit MusicXML part index when automatic arrangement selection is ambiguous")
 
+    register_candidate = sub.add_parser(
+        "register-score-candidate",
+        help="Register an additional independent structured-score candidate (GP3/4/5 or MusicXML) without changing authoring authority",
+    )
+    register_candidate.add_argument("project", type=Path)
+    register_candidate.add_argument("--source", required=True, type=Path, help=".gp3/.gp4/.gp5/.musicxml/.xml/.mxl candidate")
+    register_candidate.add_argument("--instrument", choices=["bass", "lead", "rhythm"], default="bass", help="Arrangement role of the candidate")
+    register_candidate.add_argument("--track-index", type=int, help="Explicit track/part index when automatic selection is ambiguous")
+
     import_notation = sub.add_parser(
         "import-notation",
         help="Build a Rocksmith Bass practice XML + click track from a printed-notation/TAB recognized-event fixture (see docs/printed-notation-tab-practice-mode.md; the fixture stands in for real image recognition, which is not implemented yet)",
@@ -403,6 +412,16 @@ def main() -> None:
             part_index=args.part_index,
             instrument=args.instrument,
         ))
+        return
+    if args.command == "register-score-candidate":
+        from .multi_source_registration import register_score_candidate
+
+        print(register_score_candidate(
+            args.project,
+            args.source,
+            instrument=args.instrument,
+            track_index=args.track_index,
+        ).model_dump_json(indent=2))
         return
     if args.command == "import-notation":
         outputs = import_project_printed_notation_practice(

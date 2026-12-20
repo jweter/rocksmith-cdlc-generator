@@ -29,6 +29,20 @@ class StageRecord(BaseModel):
     completed_at: datetime | None = None
 
 
+class ScoreCandidateRef(BaseModel):
+    """Immutable registration record for one independent structured-score candidate (issue #391 step 1)."""
+
+    candidate_id: str
+    source_path: str
+    source_filename: str
+    sha256: str
+    importer_id: str
+    importer_version: str
+    instrument: Literal["bass", "lead", "rhythm"]
+    normalized_path: str
+    imported_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
 class ProjectManifest(BaseModel):
     schema_version: int = 1
     project_name: str
@@ -42,6 +56,7 @@ class ProjectManifest(BaseModel):
     source_sha256: str
     source_metadata: AudioMetadata
     normalized_audio: StageRecord = Field(default_factory=StageRecord)
+    score_candidates: list[ScoreCandidateRef] = Field(default_factory=list)
 
     def save(self, project_dir: Path) -> None:
         (project_dir / "project.json").write_text(self.model_dump_json(indent=2), encoding="utf-8")

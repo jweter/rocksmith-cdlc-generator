@@ -1,6 +1,6 @@
 schema_version: 1
 project: rocksmith-cdlc-generator
-updated_at: "2026-12-20"  # PR #900 continuity reconciliation
+updated_at: "2026-12-20"  # #391 step 1 registration and PR #900 continuity reconciliation
 status_source: "Verified repository state plus PROJECT_PLAN.md. This is a continuity cache; live GitHub state, code, CI, and the canonical roadmap outrank it."
 
 product:
@@ -32,6 +32,7 @@ owner_uat_2026_12_19:
   continuation: "Prioritize #884 over the older benchmark/separator continuation below; independent work is eligible only when it does not displace this failure or depend on unverified acceptance."
   uat_007_preflight_candidate: "New Project parses supported score content before creating the project directory; malformed inputs retain the draft and provide retry guidance. This does not make later I/O failures transactional or prove packaged acceptance."
   uat_006_candidate: "Automatic song control follows project and busy state (merged #895); printed-score mode remains disabled for that control. Live diagnostics default to compact summary with expandable details and full Activity Log access; logging and review gates unchanged. Printed-score mode separation and packaged acceptance remain open."
+  multi_score_registration_candidate: "Issue #391 step 1 implemented (PR #899, pending exact-head CI/review): register-score-candidate CLI, ScoreCandidateRef and ProjectManifest.score_candidates register multiple structured-score candidates as immutable evidence with sha256 dedupe; no change to authoring authority. NOT implemented: alignment, ranking/consensus, GUI. Next: step 2 per docs/multi-source-score-reconciliation.md."
 
 unattended_audio_quality_triage:
   issue: 612
