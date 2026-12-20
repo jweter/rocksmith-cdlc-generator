@@ -83,19 +83,24 @@ class LiveDiagnosticsGuidedDesktopApp(GuidedDesktopApp):
             return 45, "Printed score recognition ready for review", "Use Review to verify/correct every recognized measure before promotion."
         return 15, "Private printed score registered", "Use Recognize to process the first page locally with Ollama, then review the result."
 
+    def _automatic_workflow_available(self) -> bool:
+        return (
+            super()._automatic_workflow_available()
+            and self.project is not None
+            and not is_printed_score_project(self.project)
+        )
+
     def _update_guided_action(self, readiness: SongReadiness) -> None:
         super()._update_guided_action(readiness)
         if self.project is not None and is_printed_score_project(self.project):
             percent, headline, detail = self._printed_score_progress()
             self._guided_action_route = None
             self.next_action_button.configure(text="Use Printed Score Practice", state="disabled")
-            self.run_button.configure(state="disabled")
             self.readiness_percent_var.set(float(percent))
             self.readiness_percent_text_var.set(f"{percent}% through printed-score proof of concept")
             self.readiness_headline_var.set(headline)
             self.readiness_detail_var.set(detail)
-        elif not getattr(self, "_busy", False):
-            self.run_button.configure(state="normal")
+        self._sync_automatic_workflow_control()
         self._sync_next_required_marker()
 
     def _build_layout(self) -> None:
