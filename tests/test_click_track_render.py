@@ -137,3 +137,22 @@ def test_subdivision_adds_extra_clicks_between_beats(tmp_path: Path) -> None:
     ]
     assert all(abs(sample) < 50 for sample in window_plain)
     assert any(abs(sample) > 500 for sample in window_subdivided)
+
+
+def test_full_track_buffer_avoids_frame_sized_python_list(tmp_path: Path) -> None:
+    import tracemalloc
+
+    tempo = build_deterministic_tempo_map(measure_count=8, bpm=120.0)
+    dest = tmp_path / "full.wav"
+    if tracemalloc.is_tracing():
+        pytest.skip("requires isolated allocation tracking")
+    tracemalloc.start()
+    try:
+        render_click_track_wav(tempo, dest, count_in_measures=0, trailing_seconds=0.0)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    samples = _read_samples(dest)
+    last = round(tempo.beats[-1].time * tempo.sample_rate_hz)
+    assert any(samples[last:])
+    assert peak < 6 * len(samples)
