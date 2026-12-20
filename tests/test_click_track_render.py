@@ -156,3 +156,13 @@ def test_full_track_buffer_avoids_frame_sized_python_list(tmp_path: Path) -> Non
     last = round(tempo.beats[-1].time * tempo.sample_rate_hz)
     assert any(samples[last:])
     assert peak < 6 * len(samples)
+
+
+@pytest.mark.parametrize("tail", [-1.0, float("nan"), float("inf"), -float("inf")])
+def test_invalid_tail_preserves_existing_click_track(tmp_path: Path, tail: float) -> None:
+    tempo = build_deterministic_tempo_map(measure_count=2, bpm=120.0)
+    dest = tmp_path / "click.wav"
+    dest.write_bytes(b"previous render")
+    with pytest.raises(ValueError, match="trailing_seconds"):
+        render_click_track_wav(tempo, dest, count_in_measures=0, trailing_seconds=tail)
+    assert dest.read_bytes() == b"previous render"
