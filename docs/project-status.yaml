@@ -30,6 +30,7 @@ owner_uat_2026_12_19:
     - "UAT-001/002/003/006/009/014 source discovery, library, UX, arrangement alternatives and review accounting."
   owner_rerun_gate: "All 14 findings have merged fixes and evidence, exact-head CI and review clear, private or licensed representative clock/measure/role and PSARC readback checks pass, exact packaged Windows build is installed and verified; only then request subjective owner gameplay. No gate bypass or repeat of an unchanged build."
   continuation: "Prioritize #884 over the older benchmark/separator continuation below; independent work is eligible only when it does not displace this failure or depend on unverified acceptance."
+  uat_006_candidate: "Automatic song control follows project and busy state; printed-score mode remains disabled. Diagnostics layout and packaged acceptance remain open."
 
 unattended_audio_quality_triage:
   issue: 612
