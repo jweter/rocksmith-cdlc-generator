@@ -109,7 +109,7 @@ def render_click_track_wav(
 
     total_seconds = count_in_seconds + end_seconds
     total_frames = int(math.ceil(total_seconds * sample_rate_hz)) + 1
-    buffer = array("h", [0] * total_frames)
+    buffer = array("h", [0]) * total_frames
 
     beat_click = _synthesize_click(sample_rate_hz, _BEAT_FREQUENCY_HZ, _BEAT_AMPLITUDE)
     downbeat_click = _synthesize_click(sample_rate_hz, _DOWNBEAT_FREQUENCY_HZ, _DOWNBEAT_AMPLITUDE)
