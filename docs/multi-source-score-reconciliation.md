@@ -328,9 +328,9 @@ This capability is successful only if comparing/reconciling multiple sources and
 
 This section is the authoritative, concrete plan for the first slice of this capability, kept in-repo so future runs implement the same agreed scope from the "Suggested implementation order" list above instead of re-deriving it. Update in place as work lands; do not duplicate elsewhere.
 
-### Status: not started
+### Status: step 1 landed (registration only)
 
-No code has landed for this issue yet. Only the roadmap capture (this document, via #392) is merged. The plan below covers **only step 1** of the suggested order ("multi-structured-score registration"); steps 2-11 (canonical normalization, alignment, scoring, ranking, disagreement UI, consensus generation, human verification records, private-reference-image review, text/chord-sheet adapters) are each their own future slice and are deliberately not scoped here — scoping all eleven steps at once before step 1 has even landed would produce a plan that is wrong by the time it is acted on.
+`ScoreCandidateRef` + `ProjectManifest.score_candidates` (`models.py`), `multi_source_registration.py`, the `register-score-candidate` CLI subcommand, and `tests/test_multi_source_registration.py` are implemented. Candidates are parsed with the existing GP/MusicXML importers (no writes to `sources/imported`), stored as normalized-import JSON under `sources/candidates/<candidate_id>.json`, and duplicate sha256 registrations are rejected. Authoring authority is unchanged. Step 2 (canonical normalization) is not yet scoped and must be added as its own section. Steps 2-11 below remain unimplemented; the original step-1 plan is kept for reference. Later steps are each their own future slice and are deliberately not scoped here.
 
 ### Step 1 plan: multi-structured-score registration
 
