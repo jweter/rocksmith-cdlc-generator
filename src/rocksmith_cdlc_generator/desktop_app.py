@@ -15,6 +15,7 @@ from .models import ProjectManifest
 from .multi_arrangement_plan import build_multi_arrangement_workflow_plan
 from .project import create_project
 from .project_creation_draft import clear_draft, load_draft, save_draft
+from .project_creation_metadata import suggest_project_metadata
 from .project_score import register_project_score
 from .score_mapping_review import confirm_score_mapping
 from .score_mapping_status_presentation import MappingRoleStatusPresentation, present_mapping_role_status
@@ -429,8 +430,13 @@ class DesktopApp(tk.Tk):
             selected = filedialog.askopenfilename(parent=dialog, filetypes=_SUPPORTED_AUDIO)
             if selected:
                 audio.set(selected)
-                if not title.get():
-                    title.set(Path(selected).stem)
+                suggested_artist, suggested_title = suggest_project_metadata(
+                    Path(selected), artist=artist.get(), title=title.get(),
+                )
+                if not artist.get().strip():
+                    artist.set(suggested_artist)
+                if not title.get().strip():
+                    title.set(suggested_title)
 
         def choose_score() -> None:
             selected = filedialog.askopenfilename(parent=dialog, filetypes=_SUPPORTED_SCORES)
