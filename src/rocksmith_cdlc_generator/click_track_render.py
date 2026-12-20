@@ -93,6 +93,9 @@ def render_click_track_wav(
     if subdivision not in _SUBDIVISIONS_PER_BEAT:
         raise ValueError(f"Unsupported subdivision: {subdivision!r}")
 
+    if not math.isfinite(trailing_seconds) or trailing_seconds < 0:
+        raise ValueError("trailing_seconds must be finite and non-negative")
+
     sample_rate_hz = tempo_map.sample_rate_hz
     beats_per_measure = tempo_map.time_signature_numerator
     subdivisions_per_beat = _SUBDIVISIONS_PER_BEAT[subdivision]
