@@ -159,7 +159,9 @@ class DesktopApp(tk.Tk):
         buttons.grid(row=0, column=1, rowspan=3, sticky="e")
         ttk.Button(buttons, text="New Project", command=self.new_project_dialog).pack(side="left", padx=4)
         ttk.Button(buttons, text="Open Project", command=self.open_project_dialog).pack(side="left", padx=4)
-        self.run_button = ttk.Button(buttons, text="Run Next Steps", command=self.run_automatic_steps)
+        self.run_button = ttk.Button(
+            buttons, text="Run Next Steps", command=self.run_automatic_steps, state="disabled"
+        )
         self.run_button.pack(side="left", padx=4)
         ttk.Button(buttons, text="Refresh", command=self.refresh_project).pack(side="left", padx=4)
         top.columnconfigure(0, weight=1)
@@ -352,9 +354,19 @@ class DesktopApp(tk.Tk):
         _save_recent_projects(self.recent_projects)
         self._refresh_recent_menu()
 
+    def _automatic_workflow_available(self) -> bool:
+        return (
+            not self._busy
+            and self.project is not None
+            and (self.project / "project.json").is_file()
+        )
+
+    def _sync_automatic_workflow_control(self) -> None:
+        self.run_button.configure(state="normal" if self._automatic_workflow_available() else "disabled")
+
     def _set_busy(self, busy: bool, message: str | None = None) -> None:
         self._busy = busy
-        self.run_button.configure(state="disabled" if busy else "normal")
+        self._sync_automatic_workflow_control()
         if message:
             self.status_var.set(message)
 
@@ -588,6 +600,7 @@ class DesktopApp(tk.Tk):
         )
 
     def refresh_project(self) -> None:
+        self._sync_automatic_workflow_control()
         if self.project is None or not (self.project / "project.json").is_file():
             return
         try:
