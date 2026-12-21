@@ -149,6 +149,23 @@ def test_tab_is_added_once_wrapped_in_a_canvas_and_vertical_scrollbar(monkeypatc
     assert window.arrangement_preview_scroll_canvas is canvas
 
 
+def test_review_header_is_fixed_above_the_only_expanding_scroll_row(monkeypatch) -> None:
+    window = _build(monkeypatch)
+    container, _ = window.notebook.added[0]
+    header = window.arrangement_preview_header
+    canvas = window.arrangement_preview_scroll_canvas
+    scrollbar = next(child for child in container.children if isinstance(child, _FakeScrollbar))
+
+    assert header.master is container
+    assert header is not window.arrangement_preview_tab
+    assert ("grid", (), {"row": 0, "column": 0, "columnspan": 2, "sticky": "ew"}) in header.calls
+    assert ("grid", (), {"row": 1, "column": 0, "sticky": "nsew"}) in canvas.calls
+    assert ("grid", (), {"row": 1, "column": 1, "sticky": "ns"}) in scrollbar.calls
+    assert ("rowconfigure", (1,), {"weight": 1}) in container.calls
+    assert not any(args == (0,) and kwargs.get("weight", 0) > 0
+                   for name, args, kwargs in container.calls if name == "rowconfigure")
+
+
 def test_content_frame_keeps_its_name_so_every_mixin_is_unaffected(monkeypatch) -> None:
     """Every ``_build_arrangement_preview`` mixin override packs into
     ``self.arrangement_preview_tab`` unaware it now lives inside a scroll region."""
