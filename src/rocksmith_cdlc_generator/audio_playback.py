@@ -340,7 +340,7 @@ class ProjectAudioTransport:
         )
         # Playback consumes the provenance-bearing grid; never invent beats here.
         with self._lock:
-            self._click_frames = frames
+            self._click_frames = tuple(dict.fromkeys(frames))
             self._click_enabled = enabled
 
     def close(self) -> None:
