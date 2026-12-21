@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 from pathlib import Path
+import threading
 import time
 
 from PIL import Image, ImageDraw
@@ -308,7 +309,7 @@ def test_malformed_structured_response_retries_once_then_succeeds(tmp_path: Path
 
     assert len(result.measures) == 1
     assert tab_attempts == 2
-    assert any("retrying TAB pass" in message for message in progress)
+    assert any("Measure 1 of 1: retrying TAB pass" in message for message in progress)
 
 
 def test_malformed_structured_response_exhaustion_names_measure_and_stage(tmp_path: Path) -> None:
@@ -363,7 +364,7 @@ def test_out_of_range_x_coordinate_retries_with_explicit_defect_detail(tmp_path:
     assert "events.2.x" in retry_prompt
     assert "1.1" in retry_prompt
     assert "0.0 to 1.0" in retry_prompt
-    assert any("retrying notation pass" in message for message in progress)
+    assert any("Measure 1 of 1: retrying notation pass" in message for message in progress)
 
 
 def test_out_of_range_x_coordinate_exhaustion_reports_defect_detail(tmp_path: Path) -> None:
@@ -457,7 +458,9 @@ def test_marginal_out_of_range_x_coordinate_is_repaired_after_retry_exhaustion(t
     assert "AUTOMATED REPAIR" in repaired_event.ambiguity
     assert "1.1" in repaired_event.ambiguity
     assert any(
-        "AUTOMATED REPAIR" in message and "events.2.x" in message and "1.1" in message for message in progress
+        "AUTOMATED REPAIR" in message and "events.2.x" in message and "1.1" in message
+        and message.startswith("Measure 1 of 1:")
+        for message in progress
     )
 
 
@@ -530,6 +533,7 @@ def test_slow_transport_emits_periodic_heartbeat_with_elapsed_time(tmp_path: Pat
     heartbeats = [message for message in progress if "still waiting for TAB pass response" in message]
     assert len(heartbeats) >= 2
     assert any("elapsed" in message for message in heartbeats)
+    assert all(message.startswith("Measure 1 of 1:") for message in heartbeats)
 
 
 def test_heartbeat_disabled_when_heartbeat_seconds_is_zero(tmp_path: Path) -> None:
@@ -684,3 +688,64 @@ def test_uniform_dense_tab_fingering_is_flagged_as_suspicious() -> None:
     response = VisionMeasureResponse(events=events, confidence=0.99)
     warnings = _deterministic_warnings(response, tuning_midi=[40, 45, 50, 55], numerator=4)
     assert "suspicious_uniform_tab_fingering:notes=16,string=0,fret=0" in warnings
+
+
+def test_progress_retains_work_index_and_source_measure_on_heartbeat_and_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rocksmith_cdlc_generator import score_measure_recognition as recognition
+
+    project = _register_page(tmp_path)
+    original_segment = recognition.segment_score_measures
+
+    def noncontiguous_segment(*args, **kwargs):
+        segmentation = original_segment(*args, **kwargs)
+        selected = [
+            measure.model_copy(update={"measure_index": index})
+            for measure, index in zip(segmentation.measures, (4, 8))
+        ]
+        assert len(selected) == 2
+        return segmentation.model_copy(update={"measures": selected})
+
+    monkeypatch.setattr(recognition, "segment_score_measures", noncontiguous_segment)
+    progress: list[str] = []
+    heartbeat = threading.Event()
+    tab_attempts = 0
+
+    def report(message: str) -> None:
+        progress.append(message)
+        if "still waiting for TAB pass response" in message:
+            heartbeat.set()
+
+    def transport(_url: str, payload: dict, _timeout: float) -> dict:
+        nonlocal tab_attempts
+        if payload["format"]["title"] != "VisionTabMeasureResponse":
+            return _body(_rhythm_payload())
+        tab_attempts += 1
+        if tab_attempts == 2:
+            heartbeat.clear()
+            assert heartbeat.wait(2), "heartbeat did not arrive while waiting"
+            return _body({"notes": "bad", "confidence": 0.9, "ambiguity_notes": []})
+        return _body(_tab_payload())
+
+    result = recognize_score_measure_candidates(
+        project,
+        2,
+        limit=2,
+        expected_system_count=1,
+        transport=transport,
+        progress=report,
+        heartbeat_seconds=0.02,
+    )
+    assert [measure.measure_index for measure in result.measures] == [4, 8]
+    assert tab_attempts == 3
+    assert any(
+        message.startswith("Measure 2 of 2 (source measure 9):")
+        and "still waiting for TAB pass response" in message
+        for message in progress
+    )
+    assert any(
+        message.startswith("Measure 2 of 2 (source measure 9):")
+        and "retrying TAB pass" in message
+        for message in progress
+    )
