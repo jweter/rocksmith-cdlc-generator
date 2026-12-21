@@ -34,6 +34,11 @@ owner_uat_2026_12_19:
   uat_006_candidate: "Automatic song control follows project and busy state (merged #895); printed-score mode remains disabled for that control. Live diagnostics default to compact summary with expandable details and full Activity Log access; logging and review gates unchanged. Printed-score mode separation and packaged acceptance remain open."
   multi_score_registration_candidate: "Issue #391 step 1 implemented (PR #899, pending exact-head CI/review): register-score-candidate CLI, ScoreCandidateRef and ProjectManifest.score_candidates register multiple structured-score candidates as immutable evidence with sha256 dedupe; no change to authoring authority. NOT implemented: alignment, ranking/consensus, GUI. Next: step 2 per docs/multi-source-score-reconciliation.md."
 
+arrangement_preview_review_header:
+  tracking_issue: 563
+  scope: "Pin the existing current-review summary, previous/next review and zoom controls above the long scrollable Arrangement Preview body; preserve panel order and callbacks."
+  limitations: "Layout and callback regressions only; packaged Windows rendering and complete score-only/full-arrangement usability acceptance remain pending. No timing, musical authority or packaging changes."
+
 printed_score_recognition_progress:
   tracking_issue: 508
   scope: "Keep the selected measure ordinal and total visible during Ollama heartbeat, schema retry and representational repair; show source measure identity separately when it differs."

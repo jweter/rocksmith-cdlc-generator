@@ -73,6 +73,7 @@ def _build(monkeypatch) -> SimpleNamespace:
 
     window = SimpleNamespace(
         arrangement_preview_tab=_FakeWidget(),
+        arrangement_preview_header=_FakeWidget(),
         score_preview=None,
         _move_review=lambda delta: None,
         _change_zoom=lambda factor, focus_time=None: None,
@@ -86,6 +87,31 @@ def _build(monkeypatch) -> SimpleNamespace:
     )
     ArrangementPreviewSongWorkspaceWindow._build_arrangement_preview(window)
     return window
+
+
+def test_existing_review_summary_controls_live_outside_scrollable_body(monkeypatch) -> None:
+    window = _build(monkeypatch)
+    header = window.arrangement_preview_header
+    body = window.arrangement_preview_tab
+    task_labels = [
+        widget for widget in header.children
+        if widget.kwargs.get("textvariable") is window.current_review_task_var
+    ]
+    assert len(task_labels) == 1 and task_labels[0].packed
+    row = next(widget for widget in header.children if widget is not task_labels[0])
+    buttons = {widget.kwargs.get("text"): widget for widget in row.children
+               if "command" in widget.kwargs}
+    assert set(buttons) == {"◀ Previous review", "Next review ▶", "Zoom −", "Zoom +"}
+    calls = []
+    window._move_review = calls.append
+    window._change_zoom = calls.append
+    for name in ("◀ Previous review", "Next review ▶", "Zoom −", "Zoom +"):
+        assert buttons[name].packed
+        buttons[name].kwargs["command"]()
+    assert calls == [-1, 1, 0.5, 2.0]
+    assert window.arrangement_canvas.master is body
+    assert all(widget.kwargs.get("textvariable") is not window.current_review_task_var
+               for widget in body.children)
 
 
 def test_fretboard_and_position_controls_start_collapsed_with_no_arrangement_draft(monkeypatch) -> None:

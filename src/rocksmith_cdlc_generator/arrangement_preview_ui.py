@@ -95,14 +95,19 @@ class ArrangementPreviewSongWorkspaceWindow(TimingReviewSongWorkspaceWindow):
 
         container = ttk.Frame(self.notebook)
         self.notebook.add(container, text="Arrangement Preview")
-        container.rowconfigure(0, weight=1)
+        container.rowconfigure(1, weight=1)
         container.columnconfigure(0, weight=1)
+
+        # Keep the primary review task and navigation visible while scrolling
+        # through secondary panels (#563). Only the body row can expand.
+        self.arrangement_preview_header = ttk.Frame(container, padding=(12, 8, 12, 0))
+        self.arrangement_preview_header.grid(row=0, column=0, columnspan=2, sticky="ew")
 
         canvas = tk.Canvas(container, highlightthickness=0, background=PALETTE.canvas, borderwidth=0)
         scrollbar = ttk.Scrollbar(container, orient="vertical", command=canvas.yview)
         canvas.configure(yscrollcommand=scrollbar.set)
-        canvas.grid(row=0, column=0, sticky="nsew")
-        scrollbar.grid(row=0, column=1, sticky="ns")
+        canvas.grid(row=1, column=0, sticky="nsew")
+        scrollbar.grid(row=1, column=1, sticky="ns")
 
         # Every mixin keeps packing into this same attribute; only its parent changes,
         # so no other module needs to know the tab body is now scrollable.
@@ -143,10 +148,12 @@ class ArrangementPreviewSongWorkspaceWindow(TimingReviewSongWorkspaceWindow):
         self.arrangement_preview_scroll_canvas = canvas
 
     def _build_arrangement_preview(self) -> None:
-        controls = ttk.Frame(self.arrangement_preview_tab)
-        controls.pack(fill="x", pady=(0, 8))
+        controls = ttk.Frame(self.arrangement_preview_header)
+        controls.pack(fill="x", pady=(0, 4))
         self.preview_status_var = tk.StringVar(value="Waiting for authoritative score fan-out…")
-        ttk.Label(controls, textvariable=self.preview_status_var).pack(side="left", fill="x", expand=True)
+        ttk.Label(
+            controls, textvariable=self.preview_status_var, wraplength=420, justify="left",
+        ).pack(side="left", fill="x", expand=True)
         ttk.Button(controls, text="◀ Previous review", command=lambda: self._move_review(-1)).pack(side="right")
         ttk.Button(controls, text="Next review ▶", command=lambda: self._move_review(1)).pack(side="right", padx=(6, 0))
         ttk.Button(controls, text="Zoom −", command=lambda: self._change_zoom(0.5)).pack(side="right", padx=(6, 0))
@@ -155,13 +162,18 @@ class ArrangementPreviewSongWorkspaceWindow(TimingReviewSongWorkspaceWindow):
         self.current_review_task_var = tk.StringVar(
             value="Current review task: waiting for authoritative score fan-out…"
         )
-        ttk.Label(
-            self.arrangement_preview_tab,
+        current_task = ttk.Label(
+            self.arrangement_preview_header,
             textvariable=self.current_review_task_var,
-            wraplength=1120,
+            wraplength=960,
             justify="left",
             font=("Segoe UI", 10, "bold"),
-        ).pack(fill="x", pady=(0, 8))
+        )
+        current_task.pack(fill="x", pady=(0, 4))
+        self.arrangement_preview_header.bind(
+            "<Configure>",
+            lambda event: current_task.configure(wraplength=max(1, event.width - 24)),
+        )
 
         self.arrangement_canvas = tk.Canvas(
             self.arrangement_preview_tab,
