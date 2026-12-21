@@ -78,6 +78,9 @@ def _test_environment(tmp_path: Path, monkeypatch, *, memory: float = 9.0,
             )
         raise AssertionError(f"Unexpected executable in read-only doctor: {command[0]}")
 
+    # Exercise real discovery against the fixture, never the workstation.
+    for key in ("WWISEROOT", "ProgramFiles", "ProgramFiles(x86)"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(doctor.subprocess, "run", fake_process)
     return fixture, root, python, run_parent, subprocess_calls
 
@@ -227,3 +230,15 @@ def test_cli_accepts_known_local_paths_and_does_not_create_them(tmp_path):
     args = build_parser().parse_args(["--run-parent", str(tmp_path), "--python-313", "C:/Tools/py313.exe"])
     assert args.python_313.name == "py313.exe"
     assert args.run_parent == tmp_path
+
+
+def test_discovered_wwise_root_is_not_packaging_evidence(tmp_path, monkeypatch):
+    env = _test_environment(tmp_path, monkeypatch)
+    root = tmp_path / "Wwise"
+    console = root / "Authoring" / "x64" / "Release" / "bin" / "WwiseConsole.exe"
+    console.parent.mkdir(parents=True)
+    console.write_bytes(b"fixture")
+    monkeypatch.setenv("WWISEROOT", str(root))
+    result = _check(env)
+    assert result["wwise_console_located"] is True
+    assert result["wwise_packaging_verified"] is False
