@@ -401,7 +401,7 @@ def _call_with_heartbeat(
     call: Callable[[], dict],
     *,
     progress: RecognitionProgress | None,
-    measure_number: int,
+    progress_label: str,
     stage: str,
     heartbeat_seconds: float,
 ) -> dict:
@@ -424,7 +424,7 @@ def _call_with_heartbeat(
             elapsed = time.monotonic() - started
             _emit_progress(
                 progress,
-                f"Measure {measure_number}: still waiting for {stage} response ({elapsed:.0f}s elapsed)…",
+                f"{progress_label}: still waiting for {stage} response ({elapsed:.0f}s elapsed)…",
             )
 
     ticker = threading.Thread(target=_tick, daemon=True)
@@ -568,6 +568,7 @@ def _request_schema_with_retry(
     response_model: type[ResponseModel],
     timeout_seconds: float,
     measure_number: int,
+    progress_label: str,
     stage: str,
     progress: RecognitionProgress | None,
     heartbeat_seconds: float = 15.0,
@@ -580,7 +581,7 @@ def _request_schema_with_retry(
         if attempt == 2:
             _emit_progress(
                 progress,
-                f"Measure {measure_number}: retrying {stage} after malformed structured response…",
+                f"{progress_label}: retrying {stage} after malformed structured response…",
             )
         try:
             body = _call_with_heartbeat(
@@ -595,7 +596,7 @@ def _request_schema_with_retry(
                     timeout_seconds,
                 ),
                 progress=progress,
-                measure_number=measure_number,
+                progress_label=progress_label,
                 stage=stage,
                 heartbeat_seconds=heartbeat_seconds,
             )
@@ -625,7 +626,7 @@ def _request_schema_with_retry(
         if repair is not None:
             result, repair_notes = repair
             for note in repair_notes:
-                _emit_progress(progress, f"Measure {measure_number}: {stage} {note}")
+                _emit_progress(progress, f"{progress_label}: {stage} {note}")
             return result
     if project_dir is not None:
         _write_recognition_failure_diagnostics(
@@ -847,7 +848,10 @@ def recognize_score_measure_candidates(
         page_image = opened.convert("L")
         for ordinal, measure in enumerate(segmentation.measures, start=1):
             measure_number = measure.measure_index + 1
-            _emit_progress(progress, f"Measure {ordinal} of {total}: reading TAB fret tokens…")
+            progress_label = f"Measure {ordinal} of {total}"
+            if measure_number != ordinal:
+                progress_label += f" (source measure {measure_number})"
+            _emit_progress(progress, f"{progress_label}: reading TAB fret tokens…")
             tab_image = _measure_band_png_base64(page_image, measure, band="tab")
             tab = _request_schema_with_retry(
                 post=post,
@@ -858,6 +862,7 @@ def recognize_score_measure_candidates(
                 response_model=VisionTabMeasureResponse,
                 timeout_seconds=timeout_seconds,
                 measure_number=measure_number,
+                progress_label=progress_label,
                 stage="TAB pass",
                 progress=progress,
                 heartbeat_seconds=heartbeat_seconds,
@@ -865,7 +870,7 @@ def recognize_score_measure_candidates(
             )
             _emit_progress(
                 progress,
-                f"Measure {ordinal} of {total}: TAB found {len(tab.notes)} note token(s); reading notation rhythm…",
+                f"{progress_label}: TAB found {len(tab.notes)} note token(s); reading notation rhythm…",
             )
             notation_image = _measure_band_png_base64(page_image, measure, band="notation")
             rhythm = _request_schema_with_retry(
@@ -882,6 +887,7 @@ def recognize_score_measure_candidates(
                 response_model=VisionRhythmMeasureResponse,
                 timeout_seconds=timeout_seconds,
                 measure_number=measure_number,
+                progress_label=progress_label,
                 stage="notation pass",
                 progress=progress,
                 heartbeat_seconds=heartbeat_seconds,
@@ -891,7 +897,7 @@ def recognize_score_measure_candidates(
             if rhythm_note_count != len(tab.notes):
                 _emit_progress(
                     progress,
-                    f"Measure {ordinal} of {total}: note-count mismatch ({len(tab.notes)} TAB vs {rhythm_note_count} notation); rechecking notation once…",
+                    f"{progress_label}: note-count mismatch ({len(tab.notes)} TAB vs {rhythm_note_count} notation); rechecking notation once…",
                 )
                 rhythm = _request_schema_with_retry(
                     post=post,
@@ -908,12 +914,13 @@ def recognize_score_measure_candidates(
                     response_model=VisionRhythmMeasureResponse,
                     timeout_seconds=timeout_seconds,
                     measure_number=measure_number,
+                    progress_label=progress_label,
                     stage="notation count recheck",
                     progress=progress,
                     heartbeat_seconds=heartbeat_seconds,
                     project_dir=project_root,
                 )
-            _emit_progress(progress, f"Measure {ordinal} of {total}: reconciling TAB positions with notation timing…")
+            _emit_progress(progress, f"{progress_label}: reconciling TAB positions with notation timing…")
             response = _reconcile_staged_measure(tab, rhythm, measure_number=measure_number)
             deterministic = _deterministic_warnings(
                 response,
@@ -937,7 +944,7 @@ def recognize_score_measure_candidates(
                     review_required=True,
                 )
             )
-            _emit_progress(progress, f"Measure {ordinal} of {total}: candidate ready; continuing…")
+            _emit_progress(progress, f"{progress_label}: candidate ready; continuing…")
 
     warnings = list(segmentation.warnings)
     warnings.extend(
