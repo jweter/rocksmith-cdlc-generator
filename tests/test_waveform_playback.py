@@ -142,3 +142,17 @@ def test_project_audio_transport_requests_low_latency_output_stream(tmp_path, mo
         assert _FakeRawOutputStream.last_kwargs["latency"] == "low"
     finally:
         transport.close()
+
+
+def test_click_continues_stable_grid_to_audio_end(tmp_path: Path) -> None:
+    transport = ProjectAudioTransport(_project_with_normalized_audio(tmp_path, seconds=3.0))
+    try:
+        transport.configure_click([0, 0.5, 1, 1.5], enabled=True)
+        assert transport._click_frames == tuple(range(0, 132300, 22050))
+        silence = bytes(1024 * 4)
+        assert any(transport._mix_click(silence, 110250, 1024))
+        transport.configure_click([0, 0.5, 1, 1.8], enabled=True)
+        assert len(transport._click_frames) == 4
+        assert transport._mix_click(silence, 110250, 1024) == silence
+    finally:
+        transport.close()

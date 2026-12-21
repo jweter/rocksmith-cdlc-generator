@@ -338,6 +338,16 @@ class ProjectAudioTransport:
                 if 0 <= time_seconds <= self.duration_seconds
             )
         )
+        # Continue only a stable terminal pulse; never change reviewed anchors.
+        if len(frames) >= 4:
+            a, b, c, d = frames[-4:]
+            period = (d - a) / 3
+            tolerance = period * 0.03
+            if self.sample_rate_hz * 0.15 <= period <= self.sample_rate_hz * 2 and all(
+                abs(gap - period) <= tolerance for gap in (b - a, c - b, d - c)
+            ):
+                count = int((self.total_frames - 1 - d) / period)
+                frames += tuple(d + round(i * period) for i in range(1, count + 1))
         with self._lock:
             self._click_frames = frames
             self._click_enabled = enabled
