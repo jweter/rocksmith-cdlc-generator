@@ -175,3 +175,12 @@ def test_transport_rejects_invalid_review_controls(tmp_path: Path) -> None:
             transport.set_loop(1.0, 0.5)
     finally:
         transport.close()
+
+
+def test_click_mixes_once_per_pcm_frame(tmp_path: Path) -> None:
+    transport = ProjectAudioTransport(_project(tmp_path))
+    try:
+        transport.configure_click([0.5, 0.5 + 0.1 / transport.sample_rate_hz, 1.0], enabled=True)
+        assert transport._click_frames == (round(0.5 * transport.sample_rate_hz), transport.sample_rate_hz)
+    finally:
+        transport.close()
