@@ -9,6 +9,9 @@ import wave
 import pytest
 
 from rocksmith_cdlc_generator.audio_playback import ProjectAudioTransport
+from rocksmith_cdlc_generator.beat_grid_tail import active_audio_end_seconds, extend_to_audio_end
+from rocksmith_cdlc_generator.beats import BeatEvent, TempoMap, write_tempo_map
+from rocksmith_cdlc_generator.song_workspace import _timeline_snapshot
 from rocksmith_cdlc_generator.hashing import sha256_file
 from rocksmith_cdlc_generator.models import ArtifactRecord, AudioMetadata, ProjectManifest
 from rocksmith_cdlc_generator.waveform_cache import load_or_build_waveform, normalized_audio_path
@@ -140,5 +143,38 @@ def test_project_audio_transport_requests_low_latency_output_stream(tmp_path, mo
         transport.play()
         assert _FakeRawOutputStream.last_kwargs is not None
         assert _FakeRawOutputStream.last_kwargs["latency"] == "low"
+    finally:
+        transport.close()
+
+
+def test_click_uses_only_grid_events_including_inferred_tail(tmp_path: Path) -> None:
+    project = _project_with_normalized_audio(tmp_path, seconds=3.0)
+    transport = ProjectAudioTransport(project)
+    detected = TempoMap(
+        engine="synthetic",
+        beats=[
+            BeatEvent(time=i * 0.5, beat=i + 1, measure=1, bpm=120, confidence=0.9)
+            for i in range(4)
+        ],
+    )
+    silence = bytes(1024 * 4)
+    try:
+        transport.configure_click([beat.time for beat in detected.beats], enabled=True)
+        assert len(transport._click_frames) == 4
+        assert transport._mix_click(silence, 110250, 1024) == silence
+
+        extended = extend_to_audio_end(
+            detected, active_audio_end_seconds(project / "audio" / "normalized.wav")
+        )
+        assert extended.beats[:4] == detected.beats
+        assert len(extended.beats) > 4
+        assert all(beat.inferred and beat.confidence == 0 for beat in extended.beats[4:])
+        write_tempo_map(extended, project / "analysis" / "tempo_map.json")
+        timeline = _timeline_snapshot(project, 3.0)
+        assert timeline.beat_times == [beat.time for beat in extended.beats]
+        assert timeline.low_confidence_beats == len(extended.beats) - 4
+        transport.configure_click(timeline.beat_times, enabled=True)
+        assert transport._click_frames == tuple(round(time * 44100) for time in timeline.beat_times)
+        assert any(transport._mix_click(silence, 110250, 1024))
     finally:
         transport.close()

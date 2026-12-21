@@ -338,6 +338,7 @@ class ProjectAudioTransport:
                 if 0 <= time_seconds <= self.duration_seconds
             )
         )
+        # Playback consumes the provenance-bearing grid; never invent beats here.
         with self._lock:
             self._click_frames = frames
             self._click_enabled = enabled
