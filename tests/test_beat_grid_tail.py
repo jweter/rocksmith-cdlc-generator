@@ -94,3 +94,16 @@ def test_silent_or_faded_tail_gets_no_beats(tmp_path: Path) -> None:
     detected = _map(100)
     extended = extend_to_audio_end(detected, active_audio_end_seconds(wav))
     assert len(extended.beats) == 100
+
+
+def test_unstable_terminal_intervals_are_not_extended() -> None:
+    detected = _map(4)
+    detected.beats[-1].time += 0.1
+    assert extend_to_audio_end(detected, detected.beats[-1].time + 2.0) is detected
+
+
+def test_short_stable_grid_can_extend_but_not_past_audible_end() -> None:
+    detected = _map(4, step=0.5)
+    extended = extend_to_audio_end(detected, 3.2)
+    assert [b.time for b in extended.beats[4:]] == [2.5, 3.0]
+    assert all(b.inferred and b.confidence == 0.0 for b in extended.beats[4:])

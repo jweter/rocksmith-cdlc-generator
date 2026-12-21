@@ -3,7 +3,7 @@
 A beat tracker can stop before the music does: on the owner's real-song test it ended at
 148.97 s while the recording is audible until about 152 s of 153.90 s, so the click stopped
 early and the score no longer fit the grid. This module appends the missing tail beats at
-the recent detected tempo, marks every one as ``inferred`` with zero confidence, and never
+a stable recent detected tempo, marks every one as ``inferred`` with zero confidence, and never
 moves, removes or re-times a detected beat. It extends only through audible audio, so a
 silent or faded tail gets no beats, and it refuses to invent more than ``MAX_TAIL_SECONDS``
 (a tracker that stopped that far early is a detection failure to report, not to paper over).
@@ -48,10 +48,14 @@ def active_audio_end_seconds(wav_path: Path) -> float:
 def extend_to_audio_end(tempo_map: TempoMap, audio_end_seconds: float) -> TempoMap:
     """Return the map with inferred beats appended up to ``audio_end_seconds``."""
     beats = tempo_map.beats
-    if len(beats) < 3:
+    if len(beats) < 4:
         return tempo_map
-    recent = [b.time - a.time for a, b in zip(beats[-RECENT_INTERVALS - 1 :], beats[-RECENT_INTERVALS:])]
+    window = beats[-RECENT_INTERVALS - 1 :]
+    recent = [b.time - a.time for a, b in zip(window, window[1:])]
     step = median(recent)
+    # Require three consistent terminal intervals before inferring the tail.
+    if not 0.15 <= step <= 2.0 or any(abs(gap - step) > step * 0.03 for gap in recent[-3:]):
+        return tempo_map
     gap = audio_end_seconds - beats[-1].time
     if step <= 0 or gap < step or gap > MAX_TAIL_SECONDS:
         return tempo_map
