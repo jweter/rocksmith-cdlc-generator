@@ -69,3 +69,14 @@ def test_rejects_invalid_ranges_and_non_monotonic_grid() -> None:
         build_preview_click_schedule(snapshot, start_seconds=1.0, end_seconds=0.5)
     with pytest.raises(ValueError, match="strictly increasing"):
         build_preview_click_schedule(_snapshot([0.0, 0.5, 0.5]))
+
+
+@pytest.mark.parametrize("invalid", [float("inf"), float("nan")])
+def test_nonfinite_click_timing(invalid: float) -> None:
+    snapshot = _snapshot([0.0, 0.5])
+    with pytest.raises(ValueError, match="finite"):
+        build_preview_click_schedule(snapshot, end_seconds=invalid)
+    with pytest.raises(ValueError, match="finite"):
+        build_preview_click_schedule(snapshot, start_seconds=invalid)
+    with pytest.raises(ValueError, match="finite"):
+        build_preview_click_schedule(_snapshot([0.0, invalid]))

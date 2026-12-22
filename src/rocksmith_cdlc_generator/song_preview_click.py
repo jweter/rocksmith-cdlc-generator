@@ -36,10 +36,16 @@ def build_preview_click_schedule(
     anchored to the complete snapshot even when a viewport/range is requested.
     """
 
+    from math import isfinite
+
+    if not isfinite(start_seconds) or (end_seconds is not None and not isfinite(end_seconds)):
+        raise ValueError("Click schedule bounds must be finite")
     if start_seconds < 0:
         raise ValueError("Click schedule start must be non-negative")
 
     beats = list(snapshot.beat_times_seconds)
+    if not all(isfinite(beat) for beat in beats):
+        raise ValueError("Canonical preview beat times must be finite")
     if any(right <= left for left, right in zip(beats, beats[1:])):
         raise ValueError("Canonical preview beat grid must be strictly increasing")
 
