@@ -156,8 +156,7 @@ def _choose_audio_start(source_beats: list[float], tempo_map: TempoMap) -> tuple
     best_start, best_score = tied[0]
 
     warnings: list[str] = []
-    ranked_scores = sorted(scores, key=lambda item: (item[1], item[0]))
-    equivalent = sum(score - best_score < PHASE_EQUIVALENCE_BAND for _, score in ranked_scores)
+    equivalent = len(tied)
     if equivalent > 1:
         warnings.append(
             "REPEATED_PHASE_AMBIGUITY: automatic audio start-beat selection is "
