@@ -21,6 +21,7 @@ from .beats import BeatEvent, TempoMap
 
 MAX_TAIL_SECONDS = 30.0
 RECENT_INTERVALS = 16
+BOUNDARY_EPSILON = 1e-9  # Sub-sample tolerance for decimal beat periods.
 WINDOW_SECONDS = 0.05
 AUDIBLE_PEAK_FRACTION = 0.003  # about -50 dBFS of full scale
 
@@ -57,22 +58,22 @@ def extend_to_audio_end(tempo_map: TempoMap, audio_end_seconds: float) -> TempoM
     if not 0.15 <= step <= 2.0 or any(abs(gap - step) > step * 0.03 for gap in recent[-3:]):
         return tempo_map
     gap = audio_end_seconds - beats[-1].time
-    if step <= 0 or gap < step or gap > MAX_TAIL_SECONDS:
+    if step <= 0 or gap + BOUNDARY_EPSILON < step or gap > MAX_TAIL_SECONDS:
         return tempo_map
     numerator = tempo_map.time_signature_numerator
     last = beats[-1]
     extra: list[BeatEvent] = []
     time, beat, measure = last.time, last.beat, last.measure
     while True:
-        time += step
-        if time > audio_end_seconds:
+        time = last.time + (len(extra) + 1) * step
+        if time > audio_end_seconds + BOUNDARY_EPSILON:
             break
         beat += 1
         if beat > numerator:
             beat, measure = 1, measure + 1
         extra.append(
             BeatEvent(
-                time=time,
+                time=min(time, audio_end_seconds),
                 beat=beat,
                 measure=measure,
                 bpm=60.0 / step,

@@ -107,3 +107,12 @@ def test_short_stable_grid_can_extend_but_not_past_audible_end() -> None:
     extended = extend_to_audio_end(detected, 3.2)
     assert [b.time for b in extended.beats[4:]] == [2.5, 3.0]
     assert all(b.inferred and b.confidence == 0.0 for b in extended.beats[4:])
+
+
+@pytest.mark.parametrize("end", [2.1, 4.5, 8.5])
+def test_decimal_grid_keeps_final_boundary_beat(end):
+    original = _map(4, step=0.4, first=0.5)
+    extended = extend_to_audio_end(original, end)
+    assert extended.beats[-1].time == pytest.approx(end)
+    assert extended.beats[-1].time <= end
+    assert extended.beats[-1].inferred
