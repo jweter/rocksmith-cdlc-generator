@@ -316,3 +316,21 @@ def test_reports_from_the_jitter_selected_start_method_are_no_longer_current() -
     payload["method"] = "beat-grid-piecewise-linear-v7"
     with pytest.raises(ValueError):
         type(report).model_validate(payload)
+
+def test_phase_count_uses_minimum_not_selected_start(monkeypatch):
+    from rocksmith_cdlc_generator import alignment as a
+
+    band = a.PHASE_EQUIVALENCE_BAND
+    scores = [0.75 * band, 0.0, 1.5 * band]
+    monkeypatch.setattr(a, "_window_score", lambda src, times, start: scores[start])
+    beats = [
+        BeatEvent(time=i * 0.5, beat=i % 4 + 1, measure=i // 4 + 1,
+                  bpm=120, confidence=1.0, is_downbeat=i % 4 == 0)
+        for i in range(7)
+    ]
+    start, warnings, count = a._choose_audio_start(
+        [i * 0.5 for i in range(7)], TempoMap(engine="synthetic", beats=beats)
+    )
+    assert start == 0
+    assert warnings
+    assert count == 2
