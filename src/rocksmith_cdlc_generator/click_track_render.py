@@ -3,6 +3,7 @@ from __future__ import annotations
 from array import array
 from pathlib import Path
 import math
+import tempfile
 import wave
 
 from .beats import TempoMap
@@ -142,8 +143,14 @@ def render_click_track_wav(
                 _mix_click_at(buffer, frame_for(subdivision_time), subdivision_click)
 
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with wave.open(str(destination), "wb") as handle:
-        handle.setnchannels(1)
-        handle.setsampwidth(2)
-        handle.setframerate(sample_rate_hz)
-        handle.writeframes(buffer.tobytes())
+    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as staging:
+        temporary = Path(staging.name)
+    try:
+        with wave.open(str(temporary), "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(sample_rate_hz)
+            handle.writeframes(buffer.tobytes())
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
