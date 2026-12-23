@@ -162,6 +162,9 @@ def _choose_audio_start(source_beats: list[float], tempo_map: TempoMap) -> tuple
             "REPEATED_PHASE_AMBIGUITY: automatic audio start-beat selection is "
             "weakly distinguished; tempo intervals alone cannot prove the "
             "first playable recording beat. Source-aware timing evidence is required."
+            f" Selected beat index {best_start} at {audio_times[best_start]:.3f} s"
+            f" among {equivalent} equivalent starts;"
+            f" latest candidate is {max(audio_times[i] for i, _ in tied) - audio_times[best_start]:.3f} s later."
         )
     if best_score > 0.20:
         warnings.append("Symbolic and audio beat intervals differ substantially; alignment confidence is reduced.")

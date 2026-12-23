@@ -283,6 +283,10 @@ def test_beat_tracker_jitter_cannot_pick_a_late_start_beat() -> None:
         source_path=Path("bass.json"), track_index=2, anchor_stride_beats=8,
     )
     assert report.audio_beat_start_index == 0
+    warning = next(w for w in report.warnings if "REPEATED_PHASE_AMBIGUITY" in w)
+    assert "Selected beat index 0 at 0.600 s" in warning
+    assert "latest candidate is 0.000 s" not in warning
+    assert " s later." in warning
     assert report.phase_ambiguous is True
     assert any("REPEATED_PHASE_AMBIGUITY" in w for w in report.warnings)
 
