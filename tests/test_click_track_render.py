@@ -166,3 +166,21 @@ def test_invalid_tail_preserves_existing_click_track(tmp_path: Path, tail: float
     with pytest.raises(ValueError, match="trailing_seconds"):
         render_click_track_wav(tempo, dest, count_in_measures=0, trailing_seconds=tail)
     assert dest.read_bytes() == b"previous render"
+
+
+def test_interrupted_render_preserves_previous_wav(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tempo = build_deterministic_tempo_map(measure_count=1, bpm=120.0)
+    target = tmp_path / "click.wav"
+    target.write_bytes(b"previous")
+
+    def fail(writer: wave.Wave_write, data: bytes) -> None:
+        writer.writeframesraw(data[:100])
+        raise OSError("interrupted")
+
+    monkeypatch.setattr(wave.Wave_write, "writeframes", fail)
+    with pytest.raises(OSError, match="interrupted"):
+        render_click_track_wav(tempo, target)
+    assert target.read_bytes() == b"previous"
+    assert list(tmp_path.iterdir()) == [target]
