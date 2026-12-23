@@ -184,3 +184,16 @@ def test_interrupted_render_preserves_previous_wav(
         render_click_track_wav(tempo, target)
     assert target.read_bytes() == b"previous"
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_fast_final_subdivision_preserves_full_click(tmp_path: Path) -> None:
+    grid = build_deterministic_tempo_map(
+        measure_count=1, bpm=200.0, time_signature_denominator=16
+    )
+    short = tmp_path / "short.wav"
+    padded = tmp_path / "padded.wav"
+    for path, tail in ((short, 0.0), (padded, 0.1)):
+        render_click_track_wav(
+            grid, path, count_in_measures=0, subdivision="sixteenth", trailing_seconds=tail
+        )
+    assert _read_samples(short).tobytes().rstrip(b"\0") == _read_samples(padded).tobytes().rstrip(b"\0")
