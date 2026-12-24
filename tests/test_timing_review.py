@@ -184,3 +184,22 @@ def test_click_mixes_once_per_pcm_frame(tmp_path: Path) -> None:
         assert transport._click_frames == (round(0.5 * transport.sample_rate_hz), transport.sample_rate_hz)
     finally:
         transport.close()
+
+
+def test_click_window_preserves_tail_and_reuses_quiet_blocks(tmp_path: Path) -> None:
+    transport = ProjectAudioTransport(_project(tmp_path))
+    try:
+        transport.configure_click([0.0, 0.5, 1.0], enabled=True)
+        rate = transport.sample_rate_hz
+        onset = round(0.5 * rate)
+        length = int(rate * 0.025)
+        stride = 2 * transport.channels
+        quiet = bytes(32 * stride)
+        assert transport._mix_click(quiet, onset - 32, 32) is quiet
+        assert transport._mix_click(quiet, onset + length, 32) is quiet
+        whole = transport._mix_click(bytes(length * stride), onset, length)
+        tail = transport._mix_click(quiet, onset + length - 32, 32)
+        assert any(tail)
+        assert tail == whole[-len(quiet):]
+    finally:
+        transport.close()
