@@ -116,3 +116,21 @@ def test_decimal_grid_keeps_final_boundary_beat(end):
     assert extended.beats[-1].time == pytest.approx(end)
     assert extended.beats[-1].time <= end
     assert extended.beats[-1].inferred
+
+
+def test_stable_new_terminal_tempo_controls_inferred_tail() -> None:
+    detected = _map(20, step=0.4)
+    # A late tempo change has three consistent detected intervals at 120 BPM.
+    previous = detected.beats[-4].time
+    for index, beat in enumerate(detected.beats[-3:], start=1):
+        beat.time = previous + index * 0.5
+        beat.bpm = 120.0
+    end = detected.beats[-1].time + 1.55
+    extended = extend_to_audio_end(detected, end)
+    assert extended.beats[:20] == detected.beats
+    tail = extended.beats[20:]
+    assert [b.time for b in tail] == pytest.approx(
+        [detected.beats[-1].time + i * 0.5 for i in (1, 2, 3)]
+    )
+    assert all(b.inferred and b.confidence == 0.0 for b in tail)
+    assert [b.bpm for b in tail] == pytest.approx([120.0] * 3)
