@@ -224,3 +224,84 @@ def test_recording_clock_match_requires_distinct_landmarks(
             "comparison": comparison.model_copy(update={"classification": "constant_offset"}),
         })
         assert not legacy.matched
+
+
+def _phase_grid():
+    from rocksmith_cdlc_generator.beats import BeatEvent, TempoMap
+    return TempoMap(engine="fixture", beats=[BeatEvent(time=.5*i, beat=i%4+1,
+        measure=i//4+1,bpm=120,confidence=.9,is_downbeat=i%4==0) for i in range(120)])
+
+
+def test_independent_landmarks_resolve_two_measure_phase_not_earliest_guess():
+    from rocksmith_cdlc_generator.eof_recording_phase import resolve_recording_phase
+    grid = _phase_grid()
+    result = resolve_recording_phase(_source(),grid,_fixture([8,12,16]),recording_sha256="b"*64)
+    assert result.status == "candidate", result.reason
+    assert result.audio_beat_start_index == 8
+    assert result.max_error_seconds == pytest.approx(0)
+    assert result.tested_phase_count == 41
+    assert result.landmark_count == 3
+
+
+def test_independent_landmarks_reject_stale_and_inconsistent_evidence():
+    from rocksmith_cdlc_generator.eof_recording_phase import resolve_recording_phase
+    grid = _phase_grid()
+    result = resolve_recording_phase(_source(),grid,_fixture([8,12,16]),recording_sha256="c"*64)
+    assert result.status == "blocked" and result.audio_beat_start_index is None
+    result = resolve_recording_phase(_source(),grid,_fixture([8,12.2,16]),recording_sha256="b"*64)
+    assert result.reason == "no_phase_matches_all_landmarks"
+
+
+def test_phase_landmarks_need_three_distinct_onsets_and_position_fingerprints():
+    from rocksmith_cdlc_generator.eof_recording_phase import resolve_recording_phase
+    grid = _phase_grid()
+    fixture = _fixture([8,12])
+    assert resolve_recording_phase(_source(),grid,fixture,recording_sha256="b"*64).reason == "insufficient_distinct_landmarks"
+    fixture = _fixture([8,12,16])
+    fixture = fixture.model_copy(update={"observations":[fixture.observations[0].model_copy(update={"string_index":None,"fret":None}),*fixture.observations[1:]]})
+    assert resolve_recording_phase(_source(),grid,fixture,recording_sha256="b"*64).reason == "missing_landmark_position"
+
+
+def test_phase_candidate_preserves_ambiguity_when_adjacent_pulses_are_too_close():
+    from rocksmith_cdlc_generator.eof_recording_phase import resolve_recording_phase
+    grid = _phase_grid()
+    for i, beat in enumerate(grid.beats):
+        beat.time = .08*i
+    # Source onsets occupy symbolic positions 8, 16, 24. Two adjacent
+    # phases are within the ambiguity band, despite one having zero error.
+    result = resolve_recording_phase(_source(),grid,_fixture([1.28,1.92,2.56]),recording_sha256="b"*64)
+    assert result.status == "blocked"
+    assert result.reason == "independent_phase_ambiguous"
+    assert result.audio_beat_start_index is None
+    assert result.competing_phase_indices == (7,8,9)
+
+
+def test_inferred_landmark_anchor_cannot_resolve_phase():
+    from rocksmith_cdlc_generator.eof_recording_phase import resolve_recording_phase
+    grid = _phase_grid()
+    grid.beats[16].inferred = True
+    result = resolve_recording_phase(_source(),grid,_fixture([8,12,16]),recording_sha256="b"*64)
+    assert result.status == "blocked" and result.audio_beat_start_index is None
+
+
+def test_phase_diagnostic_cli_blocks_missing_project(tmp_path, monkeypatch, capsys):
+    import json
+    import sys
+    from rocksmith_cdlc_generator.eof_cli import main
+    monkeypatch.setattr(sys,"argv",["cdlc-eof",str(tmp_path),"--resolve-recording-phase-fixture",str(tmp_path/"missing.json")])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
+    assert json.loads(capsys.readouterr().out)["status"] == "blocked"
+
+
+def test_inferred_competing_phase_cannot_make_other_phase_unique():
+    from rocksmith_cdlc_generator.eof_recording_phase import resolve_recording_phase
+    grid = _phase_grid()
+    for i, beat in enumerate(grid.beats):
+        beat.time = .08*i
+    grid.beats[15].inferred = True
+    grid.beats[18].inferred = True
+    result = resolve_recording_phase(_source(),grid,_fixture([1.28,1.92,2.56]),recording_sha256="b"*64)
+    assert result.reason == "independent_phase_ambiguous"
+    assert result.competing_phase_indices == (7,8,9)
