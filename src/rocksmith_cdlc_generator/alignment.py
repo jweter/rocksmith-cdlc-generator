@@ -177,8 +177,7 @@ def _interpolate(anchors: list[AlignmentAnchor], source_time: float) -> float:
     elif source_time >= anchors[-1].source_time_seconds:
         first, second = anchors[-2], anchors[-1]
     else:
-        xs = [a.source_time_seconds for a in anchors]
-        right = bisect_right(xs, source_time)
+        right = bisect_right(anchors, source_time, key=lambda a: a.source_time_seconds)
         first, second = anchors[right - 1], anchors[right]
     span = second.source_time_seconds - first.source_time_seconds
     ratio = (source_time - first.source_time_seconds) / span
