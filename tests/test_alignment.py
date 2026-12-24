@@ -338,3 +338,23 @@ def test_phase_count_uses_minimum_not_selected_start(monkeypatch):
     assert start == 0
     assert warnings
     assert count == 2
+
+
+def test_dense_anchor_lookup_does_not_scan_per_note() -> None:
+    import pytest
+
+    from rocksmith_cdlc_generator.alignment import AlignmentAnchor, _interpolate
+
+    class IndexedAnchors(list[AlignmentAnchor]):
+        def __iter__(self):
+            raise AssertionError("full anchor scan per note")
+
+    anchors = IndexedAnchors(
+        AlignmentAnchor(
+            source_time_seconds=i + 13.9, audio_time_seconds=i * 1.01,
+            source_beat_index=i, audio_beat_index=i, confidence=1.0,
+        )
+        for i in range(1024)
+    )
+    for position in (0, 0.25, 511, 511.75, 1023, 1024):
+        assert _interpolate(anchors, position + 13.9) == pytest.approx(position * 1.01)
