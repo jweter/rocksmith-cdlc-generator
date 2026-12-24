@@ -342,3 +342,67 @@ def test_bar_numbers_survive_dropping_notation_duplicates(tmp_path: Path) -> Non
     path.write_text(TWO_STAFF_BASS_XML, encoding="utf-8")
     notes = import_musicxml(path).tracks[0].notes
     assert notes and all(note.measure == 1 and note.beat is not None for note in notes)
+
+
+def test_mixed_meter_and_tempo_units_preserve_three_role_clock(tmp_path: Path) -> None:
+    # Original three-part fixture, with a distinct entrance in each role.
+    # Quarter=120, then dotted-quarter=80, then eighth=180 (quarter=90).
+    parts = []
+    part_list = []
+    for index, (name, octave, entrance) in enumerate(
+        [("Bass", 2, 0), ("Lead Guitar", 4, 1), ("Rhythm Guitar", 3, 2)]
+    ):
+        part_id = f"P{index + 1}"
+        part_list.append(f'<score-part id="{part_id}"><part-name>{name}</part-name></score-part>')
+        rest = f"<note><rest/><duration>{entrance * 4}</duration></note>" if entrance else ""
+        note = f"<pitch><step>E</step><octave>{octave}</octave></pitch>"
+        parts.append(f'''<part id="{part_id}">
+          <measure number="1"><attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+            <direction><sound tempo="120"/></direction>{rest}
+            <note>{note}<duration>{16 - entrance * 4}</duration></note></measure>
+          <measure number="2"><attributes><time><beats>7</beats><beat-type>8</beat-type></time></attributes>
+            <direction><direction-type><metronome><beat-unit>quarter</beat-unit><beat-unit-dot/><per-minute>80</per-minute></metronome></direction-type></direction>
+            <note><rest/><duration>6</duration></note><note>{note}<duration>8</duration></note></measure>
+          <measure number="3"><attributes><time><beats>5</beats><beat-type>4</beat-type></time></attributes>
+            <direction><direction-type><metronome><beat-unit>eighth</beat-unit><per-minute>180</per-minute></metronome></direction-type></direction>
+            <note>{note}<duration>20</duration></note></measure></part>''')
+    path = tmp_path / "mixed.musicxml"
+    path.write_text("<score-partwise><part-list>" + "".join(part_list) + "</part-list>" + "".join(parts) + "</score-partwise>", encoding="utf-8")
+    for index, role in enumerate(("bass", "lead", "rhythm")):
+        source = import_musicxml(path, part_index=index, instrument=role)
+        assert [event.bpm for event in source.tempo_events] == pytest.approx([120, 120, 90])
+        assert [event.time_seconds for event in source.tempo_events] == pytest.approx([0, 2, 3.75])
+        assert [(e.numerator, e.denominator) for e in source.time_signatures] == [(4, 4), (7, 8), (5, 4)]
+        assert [e.time_seconds for e in source.time_signatures] == pytest.approx([0, 2, 3.75])
+        notes = source.tracks[0].notes
+        assert [n.start_seconds for n in notes] == pytest.approx([index * 0.5, 2.75, 3.75])
+        assert [n.duration_seconds for n in notes] == pytest.approx([2 - index * 0.5, 1, 10 / 3])
+        assert [(n.measure, n.beat) for n in notes] == [(1, index + 1), (2, 4), (3, 1)]
+
+
+@pytest.mark.parametrize(
+    "unit,dots,rate,sound,expected",
+    [("half", 0, 60, "", 120), ("quarter", 2, 80, "", 140),
+     ("eighth", 0, 180, '<sound tempo="135"/>', 135)],
+)
+def test_metronome_normalizes_units_but_prefers_sound_tempo(
+    tmp_path: Path, unit: str, dots: int, rate: int, sound: str, expected: int
+) -> None:
+    path = tmp_path / "tempo.musicxml"
+    direction = (f'<direction><direction-type><metronome><beat-unit>{unit}</beat-unit>'
+                 + '<beat-unit-dot/>' * dots + f'<per-minute>{rate}</per-minute>'
+                 + f'</metronome></direction-type>{sound}</direction>')
+    path.write_text(BASS_XML.replace('<direction><sound tempo="120"/></direction>', direction), encoding="utf-8")
+    source = import_musicxml(path)
+    assert source.tempo_events[0].bpm == pytest.approx(expected)
+    assert source.tracks[0].notes[1].start_seconds == pytest.approx(60 / expected)
+
+
+@pytest.mark.parametrize("unit,rate", [("unknown", "80"), ("quarter", "nan"), ("quarter", "0")])
+def test_invalid_numeric_metronome_does_not_invent_tempo(tmp_path: Path, unit: str, rate: str) -> None:
+    path = tmp_path / "invalid.musicxml"
+    direction = (f'<direction><direction-type><metronome><beat-unit>{unit}</beat-unit>'
+                 f'<per-minute>{rate}</per-minute></metronome></direction-type></direction>')
+    path.write_text(BASS_XML.replace('<direction><sound tempo="120"/></direction>', direction), encoding="utf-8")
+    with pytest.raises(ValueError, match="MusicXML metronome"):
+        import_musicxml(path)
