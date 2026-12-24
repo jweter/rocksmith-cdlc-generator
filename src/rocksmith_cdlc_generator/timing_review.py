@@ -182,7 +182,8 @@ def reviewed_tempo_map(project_dir: Path) -> TempoMap:
             interval = next_time - anchor.reviewed_time_seconds
             if interval <= 0:
                 raise ValueError("reviewed timing is not strictly increasing")
-            bpm = 60.0 / interval
+            _, denominator = tempo.meter_at_measure(beat.measure)
+            bpm = 60.0 / interval * (4.0 / denominator)
         beats.append(
             beat.model_copy(
                 update={

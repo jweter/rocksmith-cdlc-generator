@@ -80,3 +80,59 @@ def test_rejects_tempo_change_beyond_measure_count() -> None:
 def test_map_round_trips_through_tempo_map_validation() -> None:
     tempo_map = build_deterministic_tempo_map(measure_count=4, bpm=95.0)
     assert tempo_map.median_bpm == pytest.approx(95.0)
+
+
+def test_mixed_meter_grid_preserves_absolute_beats_and_round_trips() -> None:
+    from rocksmith_cdlc_generator.beats import MeterChange, TempoMap
+
+    grid = build_deterministic_tempo_map(
+        measure_count=3, bpm=120,
+        meter_changes=[MeterChange(measure=2, numerator=7, denominator=8),
+                       MeterChange(measure=3, numerator=5, denominator=4)],
+        tempo_changes=[TempoChange(measure=3, bpm=90)],
+    )
+    assert [b.time for b in grid.beats] == pytest.approx(
+        [0, .5, 1, 1.5, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5,
+         3.75, 3.75 + 2/3, 3.75 + 4/3, 5.75, 3.75 + 8/3]
+    )
+    assert [(b.measure, b.beat) for b in grid.beats] == [
+        (m, b) for m, n in [(1, 4), (2, 7), (3, 5)] for b in range(1, n+1)
+    ]
+    assert [b.time for b in grid.beats if b.is_downbeat] == pytest.approx([0, 2, 3.75])
+    assert grid.meter_at_measure(2) == (7, 8)
+    assert TempoMap.model_validate_json(grid.model_dump_json()) == grid
+
+
+def test_mixed_meter_rejects_duplicate_out_of_range_and_invalid_changes() -> None:
+    from rocksmith_cdlc_generator.beats import MeterChange, TempoMap
+
+    with pytest.raises(ValueError, match="power of two"):
+        MeterChange(measure=2, numerator=7, denominator=3)
+    change = MeterChange(measure=2, numerator=7, denominator=8)
+    with pytest.raises(ValueError, match="duplicate meter"):
+        build_deterministic_tempo_map(measure_count=3, bpm=120, meter_changes=[change, change])
+    with pytest.raises(ValueError, match="beyond measure_count"):
+        build_deterministic_tempo_map(measure_count=1, bpm=120, meter_changes=[change])
+    grid = build_deterministic_tempo_map(measure_count=2, bpm=120, meter_changes=[change])
+    payload = grid.model_dump()
+    payload["beats"][4]["is_downbeat"] = False
+    with pytest.raises(ValueError, match="downbeat"):
+        TempoMap.model_validate(payload)
+    payload = grid.model_dump()
+    payload["beats"][5]["beat"] = 3
+    with pytest.raises(ValueError, match="beat sequence"):
+        TempoMap.model_validate(payload)
+    legacy = build_deterministic_tempo_map(measure_count=2, bpm=120).model_dump()
+    del legacy["meter_changes"]
+    assert TempoMap.model_validate(legacy).meter_at_measure(2) == (4, 4)
+
+def test_inferred_tail_uses_terminal_meter_and_quarter_bpm() -> None:
+    from rocksmith_cdlc_generator.beat_grid_tail import extend_to_audio_end
+    from rocksmith_cdlc_generator.beats import MeterChange, TempoMap
+    from rocksmith_cdlc_generator.deterministic_tempo_map import build_deterministic_tempo_map
+
+    grid = build_deterministic_tempo_map(measure_count=4, bpm=120,
+        meter_changes=[MeterChange(measure=2, numerator=7, denominator=8)])
+    extended = extend_to_audio_end(grid, grid.beats[-1].time + .51)
+    assert [(b.measure, b.beat, b.bpm, b.inferred) for b in extended.beats[len(grid.beats):]] == [(5, 1, 120, True), (5, 2, 120, True)]
+    assert TempoMap.model_validate_json(extended.model_dump_json()) == extended

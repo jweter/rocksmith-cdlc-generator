@@ -648,3 +648,18 @@ def test_link_next_without_exportable_slide_target_is_never_emitted(tmp_path: Pa
     note = root.find("levels/level/notes/note")
     assert "slideTo" not in note.attrib
     assert "linkNext" not in note.attrib
+
+
+def test_mixed_meter_bass_export_emits_every_signature(tmp_path: Path) -> None:
+    from rocksmith_cdlc_generator.beats import MeterChange
+    from rocksmith_cdlc_generator.deterministic_tempo_map import build_deterministic_tempo_map
+
+    grid = build_deterministic_tempo_map(measure_count=3, bpm=120,
+        meter_changes=[MeterChange(measure=2, numerator=7, denominator=8),
+                       MeterChange(measure=3, numerator=5, denominator=4)])
+    root = build_rocksmith_bass_xml(_manifest(tmp_path), grid, _mapping())
+    assert root.find("events").attrib["count"] == "3"
+    assert [(e.attrib["time"], e.attrib["code"]) for e in root.findall("events/event")] == [
+        ("0.000", "TS:4/4"), ("2.000", "TS:7/8"), ("3.750", "TS:5/4")]
+    assert [(e.attrib["time"], e.attrib["measure"]) for e in root.findall("ebeats/ebeat") if "measure" in e.attrib] == [
+        ("0.000", "1"), ("2.000", "2"), ("3.750", "3")]

@@ -60,8 +60,11 @@ def extend_to_audio_end(tempo_map: TempoMap, audio_end_seconds: float) -> TempoM
     gap = audio_end_seconds - beats[-1].time
     if step <= 0 or gap + BOUNDARY_EPSILON < step or gap > MAX_TAIL_SECONDS:
         return tempo_map
-    numerator = tempo_map.time_signature_numerator
     last = beats[-1]
+    numerator, denominator = tempo_map.meter_at_measure(last.measure)
+    # Never infer a new meter or extrapolate across a recent denominator transition.
+    if any(tempo_map.meter_at_measure(b.measure)[1] != denominator for b in beats[-4:-1]):
+        return tempo_map
     extra: list[BeatEvent] = []
     time, beat, measure = last.time, last.beat, last.measure
     while True:
@@ -76,7 +79,7 @@ def extend_to_audio_end(tempo_map: TempoMap, audio_end_seconds: float) -> TempoM
                 time=min(time, audio_end_seconds),
                 beat=beat,
                 measure=measure,
-                bpm=60.0 / step,
+                bpm=60.0 / step * (4.0 / denominator),
                 confidence=0.0,
                 is_downbeat=beat == 1,
                 inferred=True,

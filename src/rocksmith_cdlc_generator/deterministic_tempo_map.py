@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from .beats import BeatEvent, TempoMap
+from .beats import BeatEvent, MeterChange, TempoMap
 
 DETERMINISTIC_ENGINE_NAME = "deterministic-notation-tempo"
 DETERMINISTIC_ENGINE_VERSION = "1"
@@ -22,6 +22,7 @@ def build_deterministic_tempo_map(
     time_signature_numerator: int = 4,
     time_signature_denominator: int = 4,
     tempo_changes: list[TempoChange] | None = None,
+    meter_changes: list[MeterChange] | None = None,
 ) -> TempoMap:
     """Build a self-consistent tempo/measure map with no recording anchor.
 
@@ -30,10 +31,8 @@ def build_deterministic_tempo_map(
     internal consistency (every beat/measure boundary following deterministically
     from the previous one) is what matters, not agreement with an external waveform.
 
-    Beat 1 of measure 1 starts at ``time=0.0``. Only tempo changes are supported in
-    this slice; the time signature is constant for the whole map (mid-song time
-    signature changes are a documented future extension, see
-    docs/printed-notation-tab-practice-mode.md).
+    Beat 1 of measure 1 starts at ``time=0.0``. Tempo (quarter-note BPM) and
+    written meter can change independently at measure boundaries.
     """
 
     if measure_count < 1:
@@ -47,14 +46,24 @@ def build_deterministic_tempo_map(
             )
         changes_by_measure[change.measure] = change.bpm
 
+    meters = sorted(meter_changes or [], key=lambda change: change.measure)
+    if len({change.measure for change in meters}) != len(meters):
+        raise ValueError("duplicate meter change measure")
+    if any(change.measure > measure_count for change in meters):
+        raise ValueError("meter change beyond measure_count")
+    meters_by_measure = {change.measure: change for change in meters}
+    numerator, denominator = time_signature_numerator, time_signature_denominator
     beats: list[BeatEvent] = []
     current_bpm = bpm
     time = 0.0
     for measure in range(1, measure_count + 1):
         if measure in changes_by_measure:
             current_bpm = changes_by_measure[measure]
-        seconds_per_beat = 60.0 / current_bpm * (4.0 / time_signature_denominator)
-        for beat in range(1, time_signature_numerator + 1):
+        if measure in meters_by_measure:
+            meter = meters_by_measure[measure]
+            numerator, denominator = meter.numerator, meter.denominator
+        seconds_per_beat = 60.0 / current_bpm * (4.0 / denominator)
+        for beat in range(1, numerator + 1):
             beats.append(
                 BeatEvent(
                     time=time,
@@ -73,4 +82,5 @@ def build_deterministic_tempo_map(
         time_signature_numerator=time_signature_numerator,
         time_signature_denominator=time_signature_denominator,
         beats=beats,
+        meter_changes=meters,
     )

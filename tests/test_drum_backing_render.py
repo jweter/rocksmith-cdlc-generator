@@ -49,3 +49,14 @@ def test_rejects_invalid_trailing_seconds(tmp_path: Path) -> None:
     tempo_map = build_deterministic_tempo_map(measure_count=1, bpm=120.0)
     with pytest.raises(ValueError):
         render_drum_backing_wav(tempo_map, tmp_path / "x.wav", trailing_seconds=-1.0)
+
+
+def test_mixed_meter_drum_and_click_duration_agree(tmp_path: Path) -> None:
+    from rocksmith_cdlc_generator.beats import MeterChange
+
+    grid = build_deterministic_tempo_map(measure_count=2, bpm=120,
+        meter_changes=[MeterChange(measure=2, numerator=7, denominator=8)])
+    click, drums = tmp_path / "click.wav", tmp_path / "drums.wav"
+    render_click_track_wav(grid, click, count_in_measures=1, trailing_seconds=.25)
+    render_drum_backing_wav(grid, drums, count_in_measures=1, trailing_seconds=.25)
+    assert len(_read(click)) == len(_read(drums)) == round(6 * grid.sample_rate_hz) + 1
