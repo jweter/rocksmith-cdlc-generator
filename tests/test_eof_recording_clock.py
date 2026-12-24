@@ -4,6 +4,7 @@ import pytest
 
 from rocksmith_cdlc_generator.alignment import AlignmentAnchor, AlignmentRegion, AlignmentReport
 from rocksmith_cdlc_generator.eof_recording_clock import (
+    EOFProjectRecordingClockReport,
     EOFRecordingClockFixture,
     EOFRecordingClockObservation,
     compare_source_to_eof_recording_clock,
@@ -185,3 +186,41 @@ def test_position_fingerprint_prevents_comparing_wrong_source_event() -> None:
 
     with pytest.raises(ValueError, match="identifies the wrong event"):
         compare_source_to_eof_recording_clock(source, _alignment(offset=0.0), fixture)
+
+
+@pytest.mark.parametrize("role", [ArrangementRole.lead, ArrangementRole.rhythm, ArrangementRole.bass])
+@pytest.mark.parametrize("starts, expected", [
+    ([4.0], False),
+    ([4.0, 4.0], False),
+    ([4.0, 8.0, 12.0], True),
+])
+def test_recording_clock_match_requires_distinct_landmarks(
+    role: ArrangementRole, starts: list[float], expected: bool
+) -> None:
+    source = _source()
+    track = source.tracks[0].model_copy(update={
+        "notes": [_note(start, 8 + index) for index, start in enumerate(starts)],
+    })
+    source = source.model_copy(update={"tracks": [track]})
+    fixture = _fixture(starts).model_copy(update={"instrument": role})
+    comparison = compare_source_to_eof_recording_clock(source, _alignment(offset=0.0), fixture)
+    report = EOFProjectRecordingClockReport(
+        instrument=role,
+        score_sha256=fixture.score_sha256,
+        recording_sha256=fixture.recording_sha256,
+        source_track_index=fixture.source_track_index,
+        fixture_id=fixture.fixture_id,
+        fixture_sha256="c" * 64,
+        eof_version=fixture.eof_version,
+        evidence_note=fixture.evidence_note,
+        shared_timeline_sha256="d" * 64,
+        timing_tolerance_seconds=0.05,
+        comparison=comparison,
+    )
+    assert comparison.classification == ("constant_offset" if expected else "insufficient")
+    assert report.matched is expected
+    if not expected:
+        legacy = report.model_copy(update={
+            "comparison": comparison.model_copy(update={"classification": "constant_offset"}),
+        })
+        assert not legacy.matched
