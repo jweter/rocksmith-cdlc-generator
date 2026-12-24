@@ -22,7 +22,17 @@ def _report(**comparison_overrides: object) -> EOFProjectRecordingClockReport:
         "median_abs_error_seconds": 0.12,
         "max_abs_error_seconds": 0.14,
         "delta_spread_seconds": 0.02,
-        "results": [],
+        "results": [
+            {
+                "event_index": index,
+                "source_time_seconds": start,
+                "eof_recording_time_seconds": start,
+                "mapped_recording_time_seconds": start + delta,
+                "delta_seconds": delta,
+                "abs_delta_seconds": delta,
+            }
+            for index, (start, delta) in enumerate([(4.0, 0.125), (8.0, 0.14), (12.0, 0.12)])
+        ],
     }
     comparison_payload.update(comparison_overrides)
     return EOFProjectRecordingClockReport(
