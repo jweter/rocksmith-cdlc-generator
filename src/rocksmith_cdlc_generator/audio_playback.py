@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from array import array
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 import math
 import threading
@@ -141,15 +142,17 @@ class ProjectAudioTransport:
     def _mix_click(self, payload: bytes, start_frame: int, actual_frames: int) -> bytes:
         if not self._click_enabled or not self._click_frames or actual_frames <= 0:
             return payload
-        samples = array("h")
-        samples.frombytes(payload)
+        frames = self._click_frames
         click_length = max(1, int(self.sample_rate_hz * 0.025))
         block_end = start_frame + actual_frames
-        for click_frame in self._click_frames:
-            if click_frame >= block_end:
-                break
-            if click_frame + click_length <= start_frame:
-                continue
+        # Include clicks whose tails overlap this block, even after a seek.
+        lo = bisect_right(frames, start_frame - click_length)
+        hi = bisect_left(frames, block_end, lo)
+        if lo == hi:
+            return payload
+        samples = array("h")
+        samples.frombytes(payload)
+        for click_frame in frames[lo:hi]:
             first = max(click_frame, start_frame)
             last = min(click_frame + click_length, block_end)
             for frame in range(first, last):
