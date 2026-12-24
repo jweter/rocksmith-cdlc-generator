@@ -1,0 +1,136 @@
+from pathlib import Path
+
+import pytest
+
+from rocksmith_cdlc_generator.alignment import AlignmentAnchor, AlignmentReport
+from rocksmith_cdlc_generator.beats import BeatEvent, TempoMap
+from rocksmith_cdlc_generator.source_import import (
+    ImportedSource, SourceNoteEvent, SourceProvenance, SourceTempoEvent,
+    SourceTimeSignatureEvent, SourceTrack,
+)
+
+
+def _fixture():
+    # Independent written clock: 4/4 at quarter=120, 7/8 at 120,
+    # then 5/4 at 90. Recording starts 1.25s later and runs 2% slower.
+    source_times = [0, .5, 1, 1.5, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5,
+                    3.75, 3.75+2/3, 3.75+4/3, 5.75, 3.75+8/3]
+    recording_times = [1.25 + t * 1.02 for t in source_times]
+    source = ImportedSource(
+        provenance=SourceProvenance(source_type="musicxml", source_filename="original.xml",
+            source_sha256="a"*64, importer="fixture", importer_version="3"),
+        ticks_per_beat=960,
+        tempo_events=[SourceTempoEvent(tick=0,time_seconds=0,bpm=120),
+                      SourceTempoEvent(tick=7200,time_seconds=3.75,bpm=90)],
+        time_signatures=[SourceTimeSignatureEvent(tick=t,time_seconds=s,numerator=n,denominator=d)
+            for t,s,n,d in [(0,0,4,4),(3840,2,7,8),(7200,3.75,5,4)]],
+        tracks=[SourceTrack(source_track_index=0,name="Bass",instrument="bass",notes=[
+            SourceNoteEvent(start_seconds=0,duration_seconds=.25,midi=40,import_confidence=1)])],
+    )
+    grid = TempoMap(engine="detector",beats=[BeatEvent(time=t,beat=i%4+1,measure=i//4+1,
+        bpm=120,confidence=.8,is_downbeat=i%4==0) for i,t in enumerate(recording_times)])
+    report = AlignmentReport(source_path="original.json",source_sha256="a"*64,recording_sha256="b"*64,
+        track_index=0,audio_beat_start_index=0,global_offset_seconds=1.25,anchor_stride_beats=4,
+        matched_beats=len(source_times),rms_residual_seconds=0,median_abs_residual_seconds=0,
+        max_abs_residual_seconds=0,confidence=.9,regions=[],anchors=[AlignmentAnchor(
+        source_time_seconds=source_times[i],audio_time_seconds=recording_times[i],
+        source_beat_index=i,audio_beat_index=i,confidence=.9) for i in (0,4,11,15)])
+    return source,grid,report,recording_times
+
+
+def test_projects_mixed_meter_without_moving_recording_pulses():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source,grid,report,times = _fixture()
+    result = project_recording_meter(source,grid,report,recording_sha256="b"*64)
+    assert result.status == "candidate", result.reason
+    projected = result.tempo_map
+    assert projected is not None
+    assert [b.time for b in projected.beats] == times
+    assert [b.confidence for b in projected.beats] == [.8]*16
+    assert [b.time for b in projected.beats if b.is_downbeat] == pytest.approx([1.25,3.29,5.075])
+    assert [projected.meter_at_measure(m) for m in (1,2,3)] == [(4,4),(7,8),(5,4)]
+    assert [b.bpm for b in projected.beats] == pytest.approx([120/1.02]*11+[90/1.02]*5)
+    assert grid.meter_changes == []
+    assert result.max_error_seconds == pytest.approx(0,abs=1e-9)
+
+
+def test_rejects_phase_ambiguity_stale_identity_and_missing_pulses():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source,grid,report,_ = _fixture()
+    ambiguous = report.model_copy(update={"phase_ambiguous":True,"equivalent_phase_candidates":2,"confidence":.5})
+    assert project_recording_meter(source,grid,ambiguous,recording_sha256="b"*64).reason == "ambiguous_recording_phase"
+    assert project_recording_meter(source,grid,report,recording_sha256="c"*64).reason == "stale_score_or_recording_identity"
+    short = grid.model_copy(update={"beats":grid.beats[:-1]})
+    assert project_recording_meter(source,short,report,recording_sha256="b"*64).reason == "written_recording_pulse_count_mismatch"
+    inferred = grid.model_copy(deep=True)
+    inferred.beats[-1].inferred = True
+    assert project_recording_meter(source,inferred,report,recording_sha256="b"*64).reason == "inferred_recording_pulses"
+
+
+def test_rejects_large_local_phase_error_without_retiming():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source,grid,report,_ = _fixture()
+    grid.beats[6].time += .08
+    result = project_recording_meter(source,grid,report,recording_sha256="b"*64)
+    assert result.status == "blocked"
+    assert result.reason == "recording_pulse_mismatch"
+    assert result.tempo_map is None
+    assert result.max_error_seconds == pytest.approx(.08)
+
+
+def test_rejects_incomplete_bar_and_uncovered_timing_edge():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source,grid,report,_ = _fixture()
+    source.time_signatures[1].tick -= 480
+    assert project_recording_meter(source,grid,report,recording_sha256="b"*64).reason == "incomplete_or_inconsistent_written_measure"
+    source,grid,report,_ = _fixture()
+    truncated = report.model_copy(update={"anchors":report.anchors[:-1]})
+    assert project_recording_meter(source,grid,truncated,recording_sha256="b"*64).reason == "written_pulse_outside_timing_coverage"
+
+
+def test_human_reviewed_transform_is_used_without_reusing_old_alignment():
+    from rocksmith_cdlc_generator.accepted_score_timing import AcceptedScoreTimingPoint
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    from rocksmith_cdlc_generator.reviewed_arrangement_timing import ReviewedArrangementTiming
+    from rocksmith_cdlc_generator.score_source import ArrangementRole
+    source,grid,report,times = _fixture()
+    timing = ReviewedArrangementTiming(role=ArrangementRole.bass,source_track_index=0,
+        source_output_json="source.json",source_output_sha256="c"*64,
+        recording_sha256="b"*64,score_sha256="a"*64,
+        points=[AcceptedScoreTimingPoint(source_beat_index=i,source_time_seconds=(t-1.25)/1.02,
+            candidate_time_seconds=t,reviewed_time_seconds=t+.1,review_origin="human_anchor") for i,t in enumerate(times)])
+    # Old detected grid must not be silently accepted against changed reviewed timing.
+    assert project_recording_meter(source,grid,timing,recording_sha256="b"*64).reason == "recording_pulse_mismatch"
+    shifted = grid.model_copy(deep=True)
+    for b in shifted.beats:
+        b.time += .1
+    projected = project_recording_meter(source,shifted,timing,recording_sha256="b"*64)
+    assert projected.status == "candidate", projected.reason
+    assert projected.tempo_map is not None
+    assert [b.time for b in projected.tempo_map.beats if b.is_downbeat] == pytest.approx([1.35,3.39,5.175])
+
+
+def test_missing_project_authority_is_a_named_blocker(tmp_path: Path):
+    from rocksmith_cdlc_generator.recording_meter_projection import build_project_recording_meter_candidate
+    result = build_project_recording_meter_candidate(tmp_path)
+    assert result.status == "blocked"
+    assert result.reason == "missing_or_stale_project_timing_authority"
+
+
+def test_old_musicxml_tempo_artifact_needs_reimport():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source,grid,report,_ = _fixture()
+    source.provenance.importer = "rocksmith-cdlc-generator/musicxml"
+    source.provenance.importer_version = "2"
+    assert project_recording_meter(source,grid,report,recording_sha256="b"*64).reason == "musicxml_reimport_required"
+
+
+def test_meter_candidate_cli_blocks_missing_project(tmp_path: Path, monkeypatch, capsys):
+    import json
+    import sys
+    from rocksmith_cdlc_generator.shared_timeline_cli import main
+    monkeypatch.setattr(sys,"argv",["cdlc-shared-timeline","meter-candidate",str(tmp_path)])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
+    assert json.loads(capsys.readouterr().out)["status"] == "blocked"
