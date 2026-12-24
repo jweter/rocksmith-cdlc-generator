@@ -39,6 +39,12 @@ arrangement_preview_review_header:
   scope: "Pin the existing current-review summary, previous/next review and zoom controls above the long scrollable Arrangement Preview body; preserve panel order and callbacks."
   limitations: "Layout and callback regressions only; packaged Windows rendering and complete score-only/full-arrangement usability acceptance remain pending. No timing, musical authority or packaging changes."
 
+arrangement_preview_clock_sampling:
+  tracking_issue: 561
+  scope: "Pair the authoritative transport position with its observation time before rendering; restart the diagnostic observation window on explicit transport transitions, seeks, and media replacement."
+  verification: "Synthetic fake-clock and transport tests for uneven redraw latency, forward/backward seeks, media close, pause, and stop; existing uncommanded-clock anomaly tests must remain intact."
+  limitations: "Diagnostic integrity only; no change to chart timestamps, polling cadence, transport latency, or musical authority. Packaged Windows/audio-hardware synchronization and perceptual acceptance remain open."
+
 printed_score_recognition_progress:
   tracking_issue: 508
   scope: "Keep the selected measure ordinal and total visible during Ollama heartbeat, schema retry and representational repair; show source measure identity separately when it differs."

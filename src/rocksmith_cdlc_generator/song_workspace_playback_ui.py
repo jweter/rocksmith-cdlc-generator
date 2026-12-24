@@ -92,6 +92,7 @@ class PlaybackSongWorkspaceWindow(SongWorkspaceWindow):
         super().destroy()
 
     def _close_media(self) -> None:
+        self._reset_playback_clock_diagnostics()
         if self.transport is not None:
             try:
                 self.transport.close()
@@ -211,6 +212,8 @@ class PlaybackSongWorkspaceWindow(SongWorkspaceWindow):
                 parent=self,
             )
             return
+        # Explicit transport transitions define a new continuous observation window.
+        self._reset_playback_clock_diagnostics()
         try:
             if self.transport.playing:
                 self.transport.pause()
@@ -223,6 +226,7 @@ class PlaybackSongWorkspaceWindow(SongWorkspaceWindow):
         self._sync_media_controls()
 
     def _stop(self) -> None:
+        self._reset_playback_clock_diagnostics()
         if self.transport is not None:
             self.transport.stop()
         self._selected_time = 0.0
@@ -242,6 +246,8 @@ class PlaybackSongWorkspaceWindow(SongWorkspaceWindow):
         bounded = min(max(float(seconds), 0.0), snapshot.duration_seconds)
         self._selected_time = bounded
         if self.transport is not None:
+            # A requested seek is not an unexpected playback-clock discontinuity.
+            self._reset_playback_clock_diagnostics()
             try:
                 self.transport.seek(bounded)
             except (OSError, ValueError, PlaybackUnavailable) as exc:
@@ -267,12 +273,13 @@ class PlaybackSongWorkspaceWindow(SongWorkspaceWindow):
         try:
             if self.transport is not None:
                 position = self.transport.position_seconds
+                sampled_at = time.monotonic()
                 if self.transport.playing:
                     self._selected_time = position
                     self._keep_time_visible(position)
                     self.timeline_cursor_var.set(f"Playhead: {self._format_time(position)} ({position:.3f}s)")
                     self._draw_timeline()
-                    self._check_playback_clock(position)
+                    self._check_playback_clock(position, sampled_at=sampled_at)
                 else:
                     self._reset_playback_clock_diagnostics()
                 self._sync_media_controls()
@@ -280,7 +287,7 @@ class PlaybackSongWorkspaceWindow(SongWorkspaceWindow):
             if self.winfo_exists():
                 self._playback_after_id = self.after(_PLAYBACK_POLL_INTERVAL_MS, self._poll_playback)
 
-    def _check_playback_clock(self, position: float) -> None:
+    def _check_playback_clock(self, position: float, *, sampled_at: float | None = None) -> None:
         """Feed the live (wall_clock, position) poll pair to the clock-anomaly detector.
 
         Persists at most one `desktop_diagnostics.jsonl` entry per distinct anomaly episode
@@ -288,7 +295,8 @@ class PlaybackSongWorkspaceWindow(SongWorkspaceWindow):
         playback re-arms detection for the next episode.
         """
 
-        now = time.monotonic()
+        # Use the time the position was read, not the end of a variable-duration redraw.
+        now = time.monotonic() if sampled_at is None else sampled_at
         previous = self._last_clock_sample
         if previous is not None:
             # A tiny epsilon absorbs float subtraction error (e.g. 0.15 - 0.10 rendering as

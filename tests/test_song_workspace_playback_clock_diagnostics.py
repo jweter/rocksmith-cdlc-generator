@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -123,3 +125,93 @@ def test_reset_clears_state_so_the_next_poll_starts_a_fresh_baseline(
 
     assert window._last_clock_sample is None
     assert window._active_clock_anomaly_code is None
+
+
+def _stub_controls(window: PlaybackSongWorkspaceWindow) -> None:
+    window._keep_time_visible = Mock()
+    window._sync_media_controls = Mock()
+    window._draw_timeline = Mock()
+    window.timeline_cursor_var = Mock()
+    window.winfo_exists = Mock(return_value=False)
+
+
+def test_poll_pairs_position_with_read_time_not_end_of_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window = _window(tmp_path)
+    _stub_controls(window)
+    transport = SimpleNamespace(position_seconds=0.0, playing=True)
+    window.transport = transport
+    now = [0.0]
+    monkeypatch.setattr(playback_ui.time, "monotonic", lambda: now[0])
+
+    # A slow redraw must not attach its completion time to the earlier position.
+    window._draw_timeline = Mock(side_effect=lambda: now.__setitem__(0, 0.10))
+    window._poll_playback()
+    assert window._last_clock_sample == playback_ui.ClockSample(
+        wall_clock_seconds=0.0, position_seconds=0.0
+    )
+
+    # A subsequent faster redraw must not manufacture a speed mismatch.
+    now[0] = 0.15
+    transport.position_seconds = 0.15
+    window._draw_timeline = Mock()
+    window._poll_playback()
+    assert _diagnostics(tmp_path) == []
+
+
+@pytest.mark.parametrize("destination", [1.0, 8.0])
+def test_intentional_seek_during_playback_starts_new_clock_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, destination: float
+) -> None:
+    window = _window(tmp_path)
+    _stub_controls(window)
+    window.snapshot = SimpleNamespace(duration_seconds=20.0)
+    window.transport = Mock(playing=True)
+    _patch_clock(monkeypatch, [0.0, 0.10, 0.20, 0.30])
+    window._check_playback_clock(5.0)
+    window._check_playback_clock(5.10)
+
+    window._seek_to(destination)
+    window.transport.seek.assert_called_once_with(destination)
+    window._check_playback_clock(destination + 0.10)
+    window._check_playback_clock(destination + 0.20)
+
+    assert _diagnostics(tmp_path) == []
+
+
+def test_close_media_discards_previous_transport_clock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window = _window(tmp_path)
+    window.transport = Mock()
+    _patch_clock(monkeypatch, [0.0, 0.10])
+    window._check_playback_clock(5.0)
+
+    window._close_media()
+    window._check_playback_clock(0.0)
+
+    assert _diagnostics(tmp_path) == []
+
+
+@pytest.mark.parametrize("action", ["pause", "stop"])
+def test_transport_action_resets_clock_before_next_poll(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    window = _window(tmp_path)
+    _stub_controls(window)
+    window._ensure_media = Mock()
+    window.transport = Mock(playing=True)
+    _patch_clock(monkeypatch, [0.0, 0.30])
+    window._check_playback_clock(5.0)
+
+    # The transport may stop and restart before another scheduled UI poll.
+    if action == "pause":
+        window._play_pause()
+        window.transport.pause.assert_called_once()
+    else:
+        window._stop()
+        window.transport.stop.assert_called_once()
+
+    window._check_playback_clock(0.0)
+    assert _diagnostics(tmp_path) == []
