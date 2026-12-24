@@ -247,7 +247,8 @@ def solve_beat_phase(
         for candidate in candidates
         if candidate.matched_onsets == best_matches
     }
-    minimum_competing_separation_beats = ceil(highest_position)
+    # Leading rests shift both occurrences equally; only the played span separates them.
+    minimum_competing_separation_beats = ceil(highest_position - min(symbolic_onset_positions))
 
     def _is_independent_occurrence(candidate: BeatPhaseCandidate) -> bool:
         return all(
