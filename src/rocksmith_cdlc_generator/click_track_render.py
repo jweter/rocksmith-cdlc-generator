@@ -114,8 +114,10 @@ def render_click_track_wav(
     total_seconds = count_in_seconds + end_seconds
     total_frames = int(math.ceil(total_seconds * sample_rate_hz)) + 1
     # A dense grid can leave less than one click envelope before the WAV ends.
+    # Use the same endpoint subtraction as the mixer at half-frame boundaries.
+    final_interval = (last_beat.time + last_seconds_per_beat) - last_beat.time
     final_onset = last_beat.time + (
-        last_seconds_per_beat / subdivisions_per_beat * (subdivisions_per_beat - 1)
+        final_interval / subdivisions_per_beat * (subdivisions_per_beat - 1)
     )
     final_frame = round((count_in_seconds + final_onset) * sample_rate_hz)
     click_frames = max(1, int(sample_rate_hz * _CLICK_DURATION_SECONDS))

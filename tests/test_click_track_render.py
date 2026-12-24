@@ -186,14 +186,17 @@ def test_interrupted_render_preserves_previous_wav(
     assert list(tmp_path.iterdir()) == [target]
 
 
-def test_fast_final_subdivision_preserves_full_click(tmp_path: Path) -> None:
+@pytest.mark.parametrize("measures,bpm,count_in", [(1, 200.0, 0), (9, 210.0, 1)])
+def test_fast_final_subdivision_preserves_full_click(
+    tmp_path: Path, measures: int, bpm: float, count_in: int
+) -> None:
     grid = build_deterministic_tempo_map(
-        measure_count=1, bpm=200.0, time_signature_denominator=16
+        measure_count=measures, bpm=bpm, time_signature_denominator=16
     )
     short = tmp_path / "short.wav"
     padded = tmp_path / "padded.wav"
     for path, tail in ((short, 0.0), (padded, 0.1)):
         render_click_track_wav(
-            grid, path, count_in_measures=0, subdivision="sixteenth", trailing_seconds=tail
+            grid, path, count_in_measures=count_in, subdivision="sixteenth", trailing_seconds=tail
         )
     assert _read_samples(short).tobytes().rstrip(b"\0") == _read_samples(padded).tobytes().rstrip(b"\0")
