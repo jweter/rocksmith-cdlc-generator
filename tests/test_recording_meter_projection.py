@@ -134,3 +134,87 @@ def test_meter_candidate_cli_blocks_missing_project(tmp_path: Path, monkeypatch,
         main()
     assert exc.value.code == 2
     assert json.loads(capsys.readouterr().out)["status"] == "blocked"
+
+
+def test_preroll_and_outro_are_reported_without_dropping_recording_evidence():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source, grid, report, times = _fixture()
+    extra = grid.beats[0].model_copy(update={"time": .75})
+    outro = grid.beats[-1].model_copy(update={"time": times[-1]+.7})
+    grid = grid.model_copy(update={"beats": [extra, *grid.beats, outro]})
+    result = project_recording_meter(source, grid, report, recording_sha256="b"*64)
+    assert result.status == "blocked"
+    assert result.reason == "uncovered_recording_edges"
+    assert result.tempo_map is None
+    assert result.pulse_evidence is not None
+    assert result.pulse_evidence.leading_recording_indices == [0]
+    assert result.pulse_evidence.trailing_recording_indices == [17]
+    assert result.pulse_evidence.missing_written_indices == []
+    assert result.covered_tempo_map is not None
+    assert [b.time for b in result.covered_tempo_map.beats] == times
+    assert len(grid.beats) == 18
+
+
+def test_half_rate_detected_as_evidence_not_fabricated_beats():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source, grid, report, _ = _fixture()
+    grid = grid.model_copy(update={"beats": [b for i,b in enumerate(grid.beats) if i not in (5,7,9)]})
+    result = project_recording_meter(source, grid, report, recording_sha256="b"*64)
+    assert result.status == "blocked" and result.tempo_map is None
+    assert result.pulse_evidence is not None
+    assert result.pulse_evidence.missing_written_indices == [5,7,9]
+    assert result.pulse_evidence.possible_half_rate_written_indices == [5,7,9]
+    assert result.covered_tempo_map is None
+
+
+def test_double_rate_detected_as_evidence_not_deleted_beats():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source, grid, report, _ = _fixture()
+    beats = []
+    for i,b in enumerate(grid.beats):
+        beats.append(b)
+        if 4 <= i <= 6:
+            beats.append(b.model_copy(update={"time": (b.time+grid.beats[i+1].time)/2}))
+    grid = grid.model_copy(update={"beats": beats})
+    result = project_recording_meter(source, grid, report, recording_sha256="b"*64)
+    assert result.status == "blocked" and result.tempo_map is None
+    assert result.pulse_evidence is not None
+    assert result.pulse_evidence.possible_double_rate_recording_indices == [5,7,9]
+    assert result.pulse_evidence.interior_recording_indices == [5,7,9]
+    assert result.covered_tempo_map is None
+
+
+def test_isolated_missing_pulse_is_not_a_half_rate_pattern():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source, grid, report, _ = _fixture()
+    grid = grid.model_copy(update={"beats": [b for i,b in enumerate(grid.beats) if i != 7]})
+    result = project_recording_meter(source, grid, report, recording_sha256="b"*64)
+    assert result.status == "blocked"
+    assert result.pulse_evidence is not None
+    assert result.pulse_evidence.missing_written_indices == [7]
+    assert result.pulse_evidence.possible_half_rate_written_indices == []
+
+
+def test_equal_pulse_counts_cannot_hide_missing_and_extra_beats():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source, grid, report, _ = _fixture()
+    beats = [b for i,b in enumerate(grid.beats) if i != 7]
+    beats.insert(1, beats[0].model_copy(update={"time": (beats[0].time+beats[1].time)/2}))
+    result = project_recording_meter(source, grid.model_copy(update={"beats": beats}), report, recording_sha256="b"*64)
+    assert result.status == "blocked" and result.tempo_map is None
+    assert result.pulse_evidence is not None
+    assert result.pulse_evidence.missing_written_indices == [7]
+    assert result.pulse_evidence.interior_recording_indices == [1]
+    assert result.pulse_evidence.possible_double_rate_recording_indices == []
+
+
+def test_covered_window_cannot_be_mistaken_for_full_candidate():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source, grid, report, _ = _fixture()
+    # Leading audio only: the score window remains visible, but is not promotable.
+    grid = grid.model_copy(update={"beats": [grid.beats[0].model_copy(update={"time": .4}), *grid.beats]})
+    result = project_recording_meter(source, grid, report, recording_sha256="b"*64)
+    assert result.status == "blocked" and result.tempo_map is None
+    assert result.covered_tempo_map is not None
+    assert result.pulse_evidence.matched_recording_indices == list(range(1,17))
+    assert result.covered_tempo_map.beats[0].time == pytest.approx(1.25)

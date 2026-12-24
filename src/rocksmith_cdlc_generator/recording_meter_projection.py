@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from fractions import Fraction
 from math import isfinite
 from pathlib import Path
@@ -16,6 +16,95 @@ from .reviewed_timing_transform import map_reviewed_source_time
 from .source_import import ImportedSource
 
 
+class PulseEvidence(BaseModel):
+    """Original index identities; possible rate patterns are diagnostic, not repairs."""
+
+    model_config = ConfigDict(frozen=True)
+    matched_written_indices: list[int]
+    matched_recording_indices: list[int]
+    missing_written_indices: list[int]
+    leading_recording_indices: list[int]
+    trailing_recording_indices: list[int]
+    interior_recording_indices: list[int]
+    possible_half_rate_written_indices: list[int]
+    possible_double_rate_recording_indices: list[int]
+    ambiguous: bool = False
+
+
+def _spacing_limit(times: list[float], index: int, tolerance: float) -> float:
+    gaps = ([times[index] - times[index - 1]] if index else []) + (
+        [times[index + 1] - times[index]] if index + 1 < len(times) else []
+    )
+    return min(tolerance, min(gaps) / 2) if gaps else tolerance
+
+
+def _runs(indices: list[int], step: int) -> list[int]:
+    """At least three consecutive omissions/additions before suggesting a rate pattern."""
+    result: list[int] = []
+    run: list[int] = []
+    for index in indices:
+        if run and index != run[-1] + step:
+            if len(run) >= 3:
+                result.extend(run)
+            run = []
+        run.append(index)
+    if len(run) >= 3:
+        result.extend(run)
+    return result
+
+
+def _pulse_evidence(expected: list[float], times: list[float], tolerance: float) -> PulseEvidence:
+    pairs: list[tuple[int, int]] = []
+    ambiguous = False
+    used: set[int] = set()
+    for i, when in enumerate(expected):
+        center = bisect_left(times, when)
+        candidates = []
+        for j in range(max(0, center - 1), min(len(times), center + 1)):
+            error = abs(when - times[j])
+            if (error <= tolerance and error < _spacing_limit(expected, i, float("inf"))
+                    and error < _spacing_limit(times, j, float("inf"))):
+                candidates.append(j)
+        if len(candidates) > 1 or (candidates and candidates[0] in used):
+            ambiguous = True
+            continue
+        if candidates:
+            j = candidates[0]
+            pairs.append((i, j))
+            used.add(j)
+    by_written = dict(pairs)
+    missing = [i for i in range(len(expected)) if i not in by_written]
+    leading: list[int] = []
+    trailing: list[int] = []
+    interior: list[int] = []
+    for j, when in enumerate(times):
+        if j in used:
+            continue
+        if when < expected[0] - tolerance:
+            leading.append(j)
+        elif when > expected[-1] + tolerance:
+            trailing.append(j)
+        else:
+            interior.append(j)
+    half = _runs([i for i in missing if i - 1 in by_written and i + 1 in by_written
+                  and by_written[i + 1] == by_written[i - 1] + 1], 2)
+    # A double-rate candidate requires one extra pulse near the midpoint of
+    # successive matched written intervals, not just a large number of extras.
+    midpoint_by_interval: dict[int, int] = {}
+    for j in interior:
+        i = bisect_right(expected, times[j]) - 1
+        if i in by_written and i + 1 in by_written and by_written[i] == j - 1 and by_written[i + 1] == j + 1:
+            midpoint = (expected[i] + expected[i + 1]) / 2
+            if abs(midpoint - times[j]) <= min(tolerance, (expected[i + 1] - expected[i]) / 8):
+                midpoint_by_interval[i] = j
+    double = [midpoint_by_interval[i] for i in _runs(sorted(midpoint_by_interval), 1)]
+    return PulseEvidence(matched_written_indices=[i for i, _ in pairs],
+        matched_recording_indices=[j for _, j in pairs], missing_written_indices=missing,
+        leading_recording_indices=leading, trailing_recording_indices=trailing,
+        interior_recording_indices=interior, possible_half_rate_written_indices=half,
+        possible_double_rate_recording_indices=double, ambiguous=ambiguous)
+
+
 class RecordingMeterProjection(BaseModel):
     """Advisory evidence, not a timing promotion or packaging authorization."""
 
@@ -24,6 +113,8 @@ class RecordingMeterProjection(BaseModel):
     reason: str
     tempo_map: TempoMap | None = None
     max_error_seconds: float | None = Field(default=None, ge=0)
+    pulse_evidence: PulseEvidence | None = None
+    covered_tempo_map: TempoMap | None = None  # advisory score window, never a full recording grid
 
 
 def _blocked(reason: str) -> RecordingMeterProjection:
@@ -40,10 +131,10 @@ def project_recording_meter(
 ) -> RecordingMeterProjection:
     """Label existing recording pulses only if a complete written bar grid agrees.
 
-    This bounded candidate supports one pulse per written denominator unit. It never
-    inserts, removes, moves or increases confidence of recording beats. Pickups,
-    incomplete/missing measures, pre-roll, alternate pulse rates and uncovered
-    timing edges require separate reconciliation rather than a guessed meter.
+    A full candidate requires one observed pulse per written denominator unit.
+    Edge-only coverage and possible half/double pulse rates are reported separately;
+    they cannot authorize a full recording grid. Pickups and uncovered timing anchors
+    remain blockers. No observed pulse is moved or given greater confidence.
     """
     if not isfinite(tolerance_seconds) or not 0 < tolerance_seconds <= .05:
         return _blocked("invalid_tolerance")
@@ -101,7 +192,8 @@ def project_recording_meter(
 
     # Importers with explicit per-bar signatures can prove the number of pulses.
     # Reject sparse signature lists and pickups rather than guessing bar identities.
-    if sum(s.numerator for s in signatures) != len(recording_grid.beats):
+    written_count = sum(s.numerator for s in signatures)
+    if written_count > min(100_000, 2 * len(recording_grid.beats) + 2):
         return _blocked("written_recording_pulse_count_mismatch")
     labels: list[tuple[int, int, int]] = []
     expected: list[float] = []
@@ -134,14 +226,20 @@ def project_recording_meter(
             or any(b <= a for a,b in zip(times,times[1:]))
             or any(b <= a for a,b in zip(expected,expected[1:]))):
         return _blocked("invalid_projected_pulses")
+    evidence = _pulse_evidence(expected, times, tolerance_seconds)
+    all_matched = not evidence.missing_written_indices and not evidence.ambiguous
+    edge_only = all_matched and not evidence.interior_recording_indices
+    if not edge_only:
+        equal_count = len(times) == len(expected)
+        return RecordingMeterProjection(status="blocked",
+            reason="recording_pulse_mismatch" if equal_count else "written_recording_pulse_count_mismatch",
+            pulse_evidence=evidence,
+            max_error_seconds=max(abs(a-b) for a,b in zip(times,expected)) if equal_count else None)
+    matched = [recording_grid.beats[j] for j in evidence.matched_recording_indices]
+    times = [event.time for event in matched]
     errors = [abs(a-b) for a,b in zip(times,expected)]
-    # A dense pulse grid must never allow matching to an adjacent pulse.
-    for i,error in enumerate(errors):
-        neighbors = ([times[i]-times[i-1]] if i else []) + ([times[i+1]-times[i]] if i+1<len(times) else [])
-        if error > tolerance_seconds or error >= min(neighbors)/2:
-            return RecordingMeterProjection(status="blocked",reason="recording_pulse_mismatch",max_error_seconds=max(errors))
     beats: list[BeatEvent] = []
-    for i,(event,(measure,beat,denominator)) in enumerate(zip(recording_grid.beats,labels)):
+    for i,(event,(measure,beat,denominator)) in enumerate(zip(matched,labels)):
         if i+1 < len(times):
             bpm = 60 / (times[i+1]-times[i]) * 4/denominator
         else:
@@ -158,8 +256,11 @@ def project_recording_meter(
         engine_version=recording_grid.engine_version,sample_rate_hz=recording_grid.sample_rate_hz,
         time_signature_numerator=signatures[0].numerator,
         time_signature_denominator=signatures[0].denominator,beats=beats,meter_changes=changes)
+    if evidence.leading_recording_indices or evidence.trailing_recording_indices:
+        return RecordingMeterProjection(status="blocked",reason="uncovered_recording_edges",
+            covered_tempo_map=grid,max_error_seconds=max(errors),pulse_evidence=evidence)
     return RecordingMeterProjection(status="candidate",reason="complete_written_pulses_agree",
-        tempo_map=grid,max_error_seconds=max(errors))
+        tempo_map=grid,max_error_seconds=max(errors),pulse_evidence=evidence)
 
 
 def build_project_recording_meter_candidate(project_dir: Path) -> RecordingMeterProjection:
