@@ -204,3 +204,17 @@ def test_unique_onset_phase_is_not_falsely_classified_as_ambiguous() -> None:
     assert solution.audio_beat_start_index == 12
     assert solution.phase_ambiguous is False
     assert solution.equivalent_best_phases == 1
+
+
+def test_leading_rests_do_not_hide_an_independent_two_bar_repeat() -> None:
+    positions = [20 + i / 2 for i in range(12)]
+    early = [10 + i / 4 for i in range(12) if i != 5]
+    late = [14 + i / 4 for i in range(12)]
+    result = solve_beat_phase(
+        _tempo_map([i / 2 for i in range(48)]),
+        symbolic_onset_positions=positions,
+        audio_onsets_seconds=early + late,
+    )
+    assert result.phase_ambiguous
+    assert result.audio_beat_start_index == 0
+    assert result.matched_onsets == 11
