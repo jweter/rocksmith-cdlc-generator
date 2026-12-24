@@ -218,3 +218,103 @@ def test_covered_window_cannot_be_mistaken_for_full_candidate():
     assert result.covered_tempo_map is not None
     assert result.pulse_evidence.matched_recording_indices == list(range(1,17))
     assert result.covered_tempo_map.beats[0].time == pytest.approx(1.25)
+
+
+def _reviewed_fixture(anchor_indices=(0,4,10,15)):
+    from rocksmith_cdlc_generator.accepted_score_timing import AcceptedScoreTimingPoint
+    from rocksmith_cdlc_generator.reviewed_arrangement_timing import ReviewedArrangementTiming
+    from rocksmith_cdlc_generator.score_source import ArrangementRole
+    source, grid, _, times = _fixture()
+    timing = ReviewedArrangementTiming(role=ArrangementRole.bass,source_track_index=0,
+        source_output_json="source.json",source_output_sha256="c"*64,
+        recording_sha256="b"*64,score_sha256="a"*64,
+        points=[AcceptedScoreTimingPoint(source_beat_index=i,source_time_seconds=(t-1.25)/1.02,
+            candidate_time_seconds=t,reviewed_time_seconds=t,
+            review_origin="human_anchor" if i in anchor_indices else "bounded_refit") for i,t in enumerate(times)])
+    return source, grid, timing, times
+
+
+def test_reviewed_missing_pulse_repair_is_separate_and_reversible():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source, grid, timing, times = _reviewed_fixture()
+    original = grid.model_copy(update={"beats": [b for i,b in enumerate(grid.beats) if i != 7]})
+    before = original.model_dump_json()
+    result = project_recording_meter(source,original,timing,recording_sha256="b"*64)
+    assert result.status == "blocked" and result.tempo_map is None
+    repair = result.repair_candidate
+    assert repair is not None
+    assert repair.inserted_written_indices == [7]
+    assert repair.excluded_recording_indices == []
+    assert [b.time for b in repair.tempo_map.beats] == pytest.approx(times)
+    assert repair.tempo_map.beats[7].inferred and repair.tempo_map.beats[7].confidence == 0
+    assert original.model_dump_json() == before
+    assert repair.original_recording_indices[7] is None
+
+
+def test_reviewed_double_rate_repair_preserves_original_recording_indices():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source, grid, timing, times = _reviewed_fixture()
+    beats = []
+    for i,b in enumerate(grid.beats):
+        beats.append(b)
+        if 4 <= i <= 6:
+            beats.append(b.model_copy(update={"time": (b.time+grid.beats[i+1].time)/2}))
+    original = grid.model_copy(update={"beats": beats})
+    result = project_recording_meter(source,original,timing,recording_sha256="b"*64)
+    assert result.status == "blocked" and result.tempo_map is None
+    repair = result.repair_candidate
+    assert repair is not None
+    assert repair.excluded_recording_indices == [5,7,9]
+    assert repair.inserted_written_indices == []
+    assert [b.time for b in repair.tempo_map.beats] == times
+    assert [original.beats[i].time for i in repair.original_recording_indices] == times
+
+
+def test_unreviewed_or_unbounded_pulse_errors_cannot_be_repaired():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source, grid, report, _ = _fixture()
+    original = grid.model_copy(update={"beats": [b for i,b in enumerate(grid.beats) if i != 7]})
+    assert project_recording_meter(source,original,report,recording_sha256="b"*64).repair_candidate is None
+    source, grid, timing, _ = _reviewed_fixture(anchor_indices=(0,4))
+    original = grid.model_copy(update={"beats": [b for i,b in enumerate(grid.beats) if i != 7]})
+    assert project_recording_meter(source,original,timing,recording_sha256="b"*64).repair_candidate is None
+
+
+def test_reviewed_half_rate_repair_retains_zero_confidence_for_every_reconstruction():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source, grid, timing, times = _reviewed_fixture()
+    original = grid.model_copy(update={"beats": [b for i,b in enumerate(grid.beats) if i not in (5,7,9)]})
+    result = project_recording_meter(source,original,timing,recording_sha256="b"*64)
+    assert result.status == "blocked" and result.tempo_map is None
+    repair = result.repair_candidate
+    assert repair is not None
+    assert repair.inserted_written_indices == [5,7,9]
+    assert [b.time for b in repair.tempo_map.beats] == pytest.approx(times)
+    assert all(repair.tempo_map.beats[i].inferred and repair.tempo_map.beats[i].confidence == 0 for i in (5,7,9))
+    assert [i for i in repair.original_recording_indices if i is not None] == list(range(13))
+
+
+def test_candidate_only_review_points_and_unpatterned_extras_do_not_authorize_repair():
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source, grid, timing, _ = _reviewed_fixture()
+    points = [p.model_copy(update={"review_origin":"candidate"}) if i == 7 else p for i,p in enumerate(timing.points)]
+    weak = timing.model_copy(update={"points":points})
+    missing = grid.model_copy(update={"beats":[b for i,b in enumerate(grid.beats) if i != 7]})
+    assert project_recording_meter(source,missing,weak,recording_sha256="b"*64).repair_candidate is None
+    beats = list(grid.beats)
+    beats.insert(7,beats[6].model_copy(update={"time":(beats[6].time+beats[7].time)/2}))
+    extra = grid.model_copy(update={"beats":beats})
+    assert project_recording_meter(source,extra,timing,recording_sha256="b"*64).repair_candidate is None
+
+
+def test_repair_evidence_digests_change_with_recording_or_review():
+    from hashlib import sha256
+    from rocksmith_cdlc_generator.recording_meter_projection import project_recording_meter
+    source, grid, timing, _ = _reviewed_fixture()
+    original = grid.model_copy(update={"beats":[b for i,b in enumerate(grid.beats) if i != 7]})
+    repair = project_recording_meter(source,original,timing,recording_sha256="b"*64).repair_candidate
+    assert repair is not None
+    assert repair.original_grid_sha256 == sha256(original.model_dump_json().encode()).hexdigest()
+    assert repair.reviewed_timing_sha256 == sha256(timing.model_dump_json().encode()).hexdigest()
+    assert repair.source_sha256 == source.provenance.source_sha256
+    assert repair.recording_sha256 == "b"*64

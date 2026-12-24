@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
 from fractions import Fraction
+from hashlib import sha256
 from math import isfinite
 from pathlib import Path
 from collections.abc import Callable
@@ -105,6 +106,78 @@ def _pulse_evidence(expected: list[float], times: list[float], tolerance: float)
         possible_double_rate_recording_indices=double, ambiguous=ambiguous)
 
 
+class PulseRepairCandidate(BaseModel):
+    """Reversible proposal only; original indices and evidence digests are retained."""
+
+    model_config = ConfigDict(frozen=True)
+    tempo_map: TempoMap
+    original_recording_indices: list[int | None]
+    inserted_written_indices: list[int]
+    excluded_recording_indices: list[int]
+    original_grid_sha256: str
+    reviewed_timing_sha256: str
+    source_sha256: str
+    recording_sha256: str
+
+
+def _reviewed_repair_events(
+    recording_grid: TempoMap,
+    timing: AlignmentReport | ReviewedArrangementTiming,
+    expected: list[float],
+    evidence: PulseEvidence,
+    tolerance: float,
+) -> tuple[list[BeatEvent], list[int | None]] | None:
+    # Detector-derived transforms cannot independently justify repairing the detector.
+    if not isinstance(timing, ReviewedArrangementTiming) or not timing.human_confirmed:
+        return None
+    if evidence.ambiguous or evidence.leading_recording_indices or evidence.trailing_recording_indices:
+        return None
+    missing = evidence.missing_written_indices
+    extras = evidence.interior_recording_indices
+    if not missing and not extras:
+        return None
+    if extras != evidence.possible_double_rate_recording_indices:
+        return None
+    by_written = dict(zip(evidence.matched_written_indices, evidence.matched_recording_indices))
+    times = [b.time for b in recording_grid.beats]
+    # Match review points by actual projected recording time, not assumed score indices.
+    review_by_written = {}
+    for point in timing.points:
+        if point.review_origin not in {"human_anchor", "bounded_refit"}:
+            continue
+        i = bisect_left(expected, point.reviewed_time_seconds)
+        for j in range(max(0, i - 1), min(len(expected), i + 1)):
+            if abs(expected[j] - point.reviewed_time_seconds) <= 1e-7:
+                review_by_written[j] = point.review_origin
+    anchors = sorted(i for i, origin in review_by_written.items() if origin == "human_anchor"
+                     and i in by_written and abs(times[by_written[i]] - expected[i]) <= tolerance)
+    def bounded(i: int, j: int) -> bool:
+        k = bisect_right(anchors, i) - 1
+        return k >= 0 and k + 1 < len(anchors) and j <= anchors[k + 1]
+    for i in missing:
+        # Only isolated/alternating holes between observed neighbors; no extrapolation.
+        if i - 1 not in by_written or i + 1 not in by_written or not bounded(i, i):
+            return None
+        if review_by_written.get(i) not in {"bounded_refit", "human_anchor"}:
+            return None
+        if not times[by_written[i - 1]] < expected[i] < times[by_written[i + 1]]:
+            return None
+    for j in extras:
+        i = bisect_right(expected, times[j]) - 1
+        if not bounded(i, i + 1) or any(k not in review_by_written for k in (i, i + 1)):
+            return None
+    events = []
+    indices = []
+    for i, when in enumerate(expected):
+        j = by_written.get(i)
+        indices.append(j)
+        events.append(recording_grid.beats[j] if j is not None else BeatEvent(
+            time=when, measure=1, beat=1, bpm=120, confidence=0, inferred=True))
+    if any(b.time <= a.time for a, b in zip(events, events[1:])):
+        return None
+    return events, indices
+
+
 class RecordingMeterProjection(BaseModel):
     """Advisory evidence, not a timing promotion or packaging authorization."""
 
@@ -115,6 +188,7 @@ class RecordingMeterProjection(BaseModel):
     max_error_seconds: float | None = Field(default=None, ge=0)
     pulse_evidence: PulseEvidence | None = None
     covered_tempo_map: TempoMap | None = None  # advisory score window, never a full recording grid
+    repair_candidate: PulseRepairCandidate | None = None
 
 
 def _blocked(reason: str) -> RecordingMeterProjection:
@@ -229,13 +303,18 @@ def project_recording_meter(
     evidence = _pulse_evidence(expected, times, tolerance_seconds)
     all_matched = not evidence.missing_written_indices and not evidence.ambiguous
     edge_only = all_matched and not evidence.interior_recording_indices
+    repair = None
     if not edge_only:
         equal_count = len(times) == len(expected)
-        return RecordingMeterProjection(status="blocked",
-            reason="recording_pulse_mismatch" if equal_count else "written_recording_pulse_count_mismatch",
-            pulse_evidence=evidence,
-            max_error_seconds=max(abs(a-b) for a,b in zip(times,expected)) if equal_count else None)
-    matched = [recording_grid.beats[j] for j in evidence.matched_recording_indices]
+        repair = _reviewed_repair_events(recording_grid, timing, expected, evidence, tolerance_seconds)
+        if repair is None:
+            return RecordingMeterProjection(status="blocked",
+                reason="recording_pulse_mismatch" if equal_count else "written_recording_pulse_count_mismatch",
+                pulse_evidence=evidence,
+                max_error_seconds=max(abs(a-b) for a,b in zip(times,expected)) if equal_count else None)
+        matched, original_indices = repair
+    else:
+        matched = [recording_grid.beats[j] for j in evidence.matched_recording_indices]
     times = [event.time for event in matched]
     errors = [abs(a-b) for a,b in zip(times,expected)]
     beats: list[BeatEvent] = []
@@ -256,6 +335,15 @@ def project_recording_meter(
         engine_version=recording_grid.engine_version,sample_rate_hz=recording_grid.sample_rate_hz,
         time_signature_numerator=signatures[0].numerator,
         time_signature_denominator=signatures[0].denominator,beats=beats,meter_changes=changes)
+    if repair is not None:
+        return RecordingMeterProjection(status="blocked", reason="reviewed_pulse_repair_proposed",
+            pulse_evidence=evidence, repair_candidate=PulseRepairCandidate(
+                tempo_map=grid, original_recording_indices=original_indices,
+                inserted_written_indices=evidence.missing_written_indices,
+                excluded_recording_indices=evidence.interior_recording_indices,
+                original_grid_sha256=sha256(recording_grid.model_dump_json().encode()).hexdigest(),
+                reviewed_timing_sha256=sha256(timing.model_dump_json().encode()).hexdigest(),
+                source_sha256=source.provenance.source_sha256, recording_sha256=recording_sha256))
     if evidence.leading_recording_indices or evidence.trailing_recording_indices:
         return RecordingMeterProjection(status="blocked",reason="uncovered_recording_edges",
             covered_tempo_map=grid,max_error_seconds=max(errors),pulse_evidence=evidence)
