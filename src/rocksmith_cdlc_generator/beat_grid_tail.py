@@ -53,9 +53,11 @@ def extend_to_audio_end(tempo_map: TempoMap, audio_end_seconds: float) -> TempoM
         return tempo_map
     window = beats[-RECENT_INTERVALS - 1 :]
     recent = [b.time - a.time for a, b in zip(window, window[1:])]
-    step = median(recent)
-    # Require three consistent terminal intervals before inferring the tail.
-    if not 0.15 <= step <= 2.0 or any(abs(gap - step) > step * 0.03 for gap in recent[-3:]):
+    # Use a stable terminal tempo, not the median of an earlier tempo section.
+    # Three consistent terminal intervals are the minimum evidence for inference.
+    terminal = recent[-3:]
+    step = median(terminal)
+    if not 0.15 <= step <= 2.0 or any(abs(gap - step) > step * 0.03 for gap in terminal):
         return tempo_map
     gap = audio_end_seconds - beats[-1].time
     if step <= 0 or gap + BOUNDARY_EPSILON < step or gap > MAX_TAIL_SECONDS:
