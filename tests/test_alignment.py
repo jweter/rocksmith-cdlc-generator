@@ -332,8 +332,9 @@ def test_phase_count_uses_minimum_not_selected_start(monkeypatch):
                   bpm=120, confidence=1.0, is_downbeat=i % 4 == 0)
         for i in range(7)
     ]
+    # Five source beats fit at exactly three full-window starts in seven audio beats.
     start, warnings, count = a._choose_audio_start(
-        [i * 0.5 for i in range(7)], TempoMap(engine="synthetic", beats=beats)
+        [i * 0.5 for i in range(5)], TempoMap(engine="synthetic", beats=beats)
     )
     assert start == 0
     assert warnings
