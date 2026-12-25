@@ -371,3 +371,20 @@ def test_short_matching_tail_cannot_displace_recording_origin() -> None:
     times.extend(5.4 + i * 0.4 for i in range(1, 5))
     grid = SimpleNamespace(beats=[SimpleNamespace(time=t) for t in times])
     assert _choose_audio_start(source, grid)[0] == 0
+
+
+def test_full_window_limit_reports_unverified_origin_without_inventing_ties() -> None:
+    from types import SimpleNamespace
+
+    from rocksmith_cdlc_generator.alignment import _choose_audio_start
+
+    source = [i * 0.5 for i in range(17)]
+    grid = SimpleNamespace(beats=[SimpleNamespace(time=t) for t in source])
+    start, warnings, count = _choose_audio_start(source, grid)
+    assert (start, count) == (0, 1)
+    assert any(w.startswith("SINGLE_PHASE_CANDIDATE:") for w in warnings)
+    grid.beats.append(SimpleNamespace(time=8.5))
+    start, warnings, count = _choose_audio_start(source, grid)
+    assert (start, count) == (0, 2)
+    assert not any(w.startswith("SINGLE_PHASE_CANDIDATE:") for w in warnings)
+    assert any(w.startswith("REPEATED_PHASE_AMBIGUITY:") for w in warnings)
