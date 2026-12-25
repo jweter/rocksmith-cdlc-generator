@@ -627,3 +627,17 @@ def test_chord_exports_without_fingering_matches_template_finger_completeness() 
 
     assert chord_exports_without_fingering(complete_chord) is False
     assert chord_exports_without_fingering(partial_chord) is True
+
+
+@pytest.mark.parametrize("role", ["lead", "rhythm"])
+def test_mixed_meter_guitar_export_uses_shared_signature_clock(tmp_path: Path, role: str) -> None:
+    from rocksmith_cdlc_generator.beats import MeterChange
+    from rocksmith_cdlc_generator.deterministic_tempo_map import build_deterministic_tempo_map
+
+    grid = build_deterministic_tempo_map(measure_count=3, bpm=120,
+        meter_changes=[MeterChange(measure=2, numerator=7, denominator=8),
+                       MeterChange(measure=3, numerator=5, denominator=4)])
+    chart = _lead_chart().model_copy(update={"arrangement": role})
+    root = build_rocksmith_guitar_xml(_manifest(tmp_path), grid, chart)
+    assert [(e.attrib["time"], e.attrib["code"]) for e in root.findall("events/event")] == [
+        ("0.000", "TS:4/4"), ("2.000", "TS:7/8"), ("3.750", "TS:5/4")]

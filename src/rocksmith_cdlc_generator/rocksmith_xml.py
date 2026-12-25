@@ -481,15 +481,15 @@ def _build_common_song_header(
         {"name": "noguitar", "number": "1", "startTime": f"{end_beat_time:.3f}"},
     )
 
-    events = ET.SubElement(root, "events", {"count": "1"})
-    ET.SubElement(
-        events,
-        "event",
-        {
-            "time": f"{tempo_map.beats[0].time:.3f}",
-            "code": f"TS:{tempo_map.time_signature_numerator}/{tempo_map.time_signature_denominator}",
-        },
-    )
+    signatures = [(tempo_map.beats[0].time, tempo_map.time_signature_numerator, tempo_map.time_signature_denominator)]
+    downbeats = {beat.measure: beat.time for beat in tempo_map.beats if beat.beat == 1 and beat.is_downbeat}
+    for change in tempo_map.meter_changes:
+        if change.measure not in downbeats:
+            raise ValueError("meter change requires a downbeat for Rocksmith XML export")
+        signatures.append((downbeats[change.measure], change.numerator, change.denominator))
+    events = ET.SubElement(root, "events", {"count": str(len(signatures))})
+    for time, numerator, denominator in signatures:
+        ET.SubElement(events, "event", {"time": f"{time:.3f}", "code": f"TS:{numerator}/{denominator}"})
 
     transcription_track = ET.SubElement(root, "transcriptionTrack", {"difficulty": "-1"})
     for tag in ("notes", "chords", "anchors", "handShapes"):

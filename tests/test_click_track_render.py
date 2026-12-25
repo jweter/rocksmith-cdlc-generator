@@ -200,3 +200,24 @@ def test_fast_final_subdivision_preserves_full_click(
             grid, path, count_in_measures=count_in, subdivision="sixteenth", trailing_seconds=tail
         )
     assert _read_samples(short).tobytes().rstrip(b"\0") == _read_samples(padded).tobytes().rstrip(b"\0")
+
+
+def test_mixed_meter_click_uses_final_denominator_and_opening_count_in(tmp_path: Path) -> None:
+    from rocksmith_cdlc_generator.beats import MeterChange
+    from rocksmith_cdlc_generator.deterministic_tempo_map import TempoChange
+
+    grid = build_deterministic_tempo_map(measure_count=2, bpm=120,
+        meter_changes=[MeterChange(measure=2, numerator=7, denominator=8)],
+        tempo_changes=[TempoChange(measure=2, bpm=60)])
+    destination = tmp_path / "mixed.wav"
+    render_click_track_wav(grid, destination, count_in_measures=1, trailing_seconds=0)
+    samples = _read_samples(destination)
+    rate = grid.sample_rate_hz
+    assert count_in_offset_seconds(grid, 1) == pytest.approx(2)
+    # Second bar starts at score time 2; 7 eighth notes at quarter=60 take 3.5s.
+    assert len(samples) == round(7.5 * rate) + 1
+    for time in [0, .5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7]:
+        start = round(time * rate)
+        assert any(abs(s) > 1000 for s in samples[start:start + round(.025 * rate)])
+    # The second-bar downbeat is accented; the next eighth-note pulse is not.
+    assert max(abs(s) for s in samples[4*rate:4*rate+1000]) > max(abs(s) for s in samples[round(4.5*rate):round(4.5*rate)+1000])
