@@ -159,6 +159,11 @@ def _choose_audio_start(source_beats: list[float], tempo_map: TempoMap) -> tuple
 
     warnings: list[str] = []
     equivalent = len(tied)
+    if len(scores) == 1:
+        warnings.append(
+            "SINGLE_PHASE_CANDIDATE: only one full comparison window fits; "
+            "the recording start is unverified. Check the first playable beat."
+        )
     if equivalent > 1:
         warnings.append(
             "REPEATED_PHASE_AMBIGUITY: automatic audio start-beat selection is "
