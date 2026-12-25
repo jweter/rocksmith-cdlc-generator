@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from decimal import Decimal
+from math import nextafter
+
 from pydantic import BaseModel, Field
 
 from .musicxml_multi_import import ArrangementKind
@@ -55,7 +58,17 @@ def build_preview_playhead_state(
             (
                 note.model_copy(deep=True)
                 for note in arrangement.notes
-                if note.start_seconds <= position_seconds < note.end_seconds
+                if note.start_seconds <= position_seconds
+                # Decimal durations can overshoot a handoff by one float step.
+                and (
+                    position_seconds == note.start_seconds
+                    or nextafter(position_seconds, float("inf")) < note.end_seconds
+                    or (
+                        position_seconds < note.end_seconds
+                        and Decimal(str(position_seconds))
+                        < Decimal(str(note.start_seconds)) + Decimal(str(note.duration_seconds))
+                    )
+                )
             ),
             key=lambda note: (note.start_seconds, note.event_index),
         )
