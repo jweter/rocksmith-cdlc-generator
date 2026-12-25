@@ -60,3 +60,19 @@ def test_mixed_meter_drum_and_click_duration_agree(tmp_path: Path) -> None:
     render_click_track_wav(grid, click, count_in_measures=1, trailing_seconds=.25)
     render_drum_backing_wav(grid, drums, count_in_measures=1, trailing_seconds=.25)
     assert len(_read(click)) == len(_read(drums)) == round(6 * grid.sample_rate_hz) + 1
+
+
+@pytest.mark.parametrize("render", [render_click_track_wav, render_drum_backing_wav])
+def test_recording_count_in_leads_directly_into_first_beat(tmp_path: Path, render) -> None:
+    grid = build_deterministic_tempo_map(measure_count=2, bpm=120.0)
+    for beat in grid.beats:
+        beat.time += 13.9
+    path = tmp_path / "recording.wav"
+    render(grid, path, count_in_measures=1)
+    samples = _read(path)
+    rate = grid.sample_rate_hz
+    start = round(13.9 * rate)
+    assert not any(samples[:start])
+    for index in range(5):
+        frame = round((13.9 + index * 0.5) * rate)
+        assert any(samples[frame:frame + 100])

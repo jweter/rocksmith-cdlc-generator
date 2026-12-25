@@ -64,7 +64,7 @@ def render_drum_backing_wav(
     positioned from ``tempo_map.beats`` (kick on beats 1 and 3, snare on 2 and 4,
     closed hat on each beat and its eighth-note offbeat), so drums, click and chart
     share one authoritative clock. As with ``render_click_track_wav``, chart beat 1
-    lands ``count_in_offset_seconds()`` seconds into the file.
+    lands at its original time plus ``count_in_offset_seconds()``.
     """
 
     if not math.isfinite(trailing_seconds) or trailing_seconds < 0:
@@ -94,7 +94,7 @@ def render_drum_backing_wav(
     for beat_index in range(count_in_beats, 0, -1):
         is_downbeat = ((count_in_beats - beat_index) % beats_per_measure) == 0
         click = downbeat_click if is_downbeat else beat_click
-        _mix_click_at(buffer, frame_for(-beat_index * seconds_per_beat), click)
+        _mix_click_at(buffer, frame_for(first_beat.time - beat_index * seconds_per_beat), click)
 
     beat_in_measure = 0
     for index, beat in enumerate(tempo_map.beats):
