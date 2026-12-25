@@ -138,7 +138,9 @@ def _window_score(source_beats: list[float], audio_times: list[float], start: in
 
 def _choose_audio_start(source_beats: list[float], tempo_map: TempoMap) -> tuple[int, list[str], int]:
     audio_times = [beat.time for beat in tempo_map.beats]
-    max_start = min(32, max(0, len(audio_times) - 5))
+    # A short matching tail must not outrank an onset scored on more intervals.
+    window_beats = min(17, len(source_beats), len(audio_times))
+    max_start = min(32, len(audio_times) - window_beats)
     scores = [(start, _window_score(source_beats, audio_times, start)) for start in range(max_start + 1)]
     scores = [item for item in scores if item[1] != float("inf")]
     if not scores:
