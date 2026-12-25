@@ -115,3 +115,16 @@ def test_playhead_before_first_and_after_last_beat() -> None:
 def test_rejects_negative_playhead_position() -> None:
     with pytest.raises(ValueError, match="non-negative"):
         build_preview_playhead_state(_snapshot(), -0.001)
+
+
+def test_decimal_handoff_after_recording_lead_in() -> None:
+    snapshot = _snapshot()
+    snapshot.arrangements = [
+        _arrangement(kind, [_note(0, 13.9, 0.3), _note(1, 14.2, 0.5)])
+        for kind in ("lead", "rhythm", "bass")
+    ]
+    for position, expected in ((13.899, []), (14.199999, [0]), (14.2, [1])):
+        state = build_preview_playhead_state(snapshot, position)
+        assert [[n.event_index for n in lane.active_notes] for lane in state.lanes] == [
+            expected
+        ] * 3
