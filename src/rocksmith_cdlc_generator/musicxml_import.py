@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 from zipfile import ZipFile
+import math
 import xml.etree.ElementTree as ET
 
 from .hashing import sha256_file
@@ -18,7 +19,7 @@ from .source_import import (
 )
 
 TICKS_PER_QUARTER = 960
-IMPORTER_VERSION = "2"
+IMPORTER_VERSION = "3"
 ArrangementKind = Literal["bass", "lead", "rhythm"]
 
 
@@ -57,6 +58,30 @@ def _text(parent: ET.Element | None, name: str, default: str | None = None) -> s
     if node is None or node.text is None:
         return default
     return node.text.strip()
+
+
+# MusicXML sound tempo is already quarter notes/minute. A printed metronome
+# instead counts its stated beat unit, independently of the measure denominator.
+_QUARTERS_PER_BEAT_UNIT = {
+    "maxima": 32.0, "long": 16.0, "breve": 8.0, "whole": 4.0,
+    "half": 2.0, "quarter": 1.0, "eighth": 0.5, "16th": 0.25,
+    "32nd": 0.125, "64th": 0.0625, "128th": 0.03125,
+    "256th": 0.015625, "512th": 0.0078125, "1024th": 0.00390625,
+}
+
+
+def _metronome_quarter_bpm(metronome: ET.Element) -> float | None:
+    per_minute = _text(metronome, "per-minute")
+    if not per_minute:
+        return None  # Metric modulation is not a numeric tempo marking.
+    unit = _text(metronome, "beat-unit")
+    if unit is None or unit not in _QUARTERS_PER_BEAT_UNIT:
+        raise ValueError(f"Unsupported MusicXML metronome beat unit: {unit!r}")
+    dots = len(_children(metronome, "beat-unit-dot"))
+    bpm = float(per_minute) * _QUARTERS_PER_BEAT_UNIT[unit] * (2.0 - 0.5 ** dots)
+    if not math.isfinite(bpm) or bpm <= 0:
+        raise ValueError("MusicXML metronome tempo must be finite and positive")
+    return bpm
 
 
 def _load_root(path: Path) -> ET.Element:
@@ -325,16 +350,14 @@ def _collect_part(
                 )
                 tempo: float | None = float(sound.attrib["tempo"]) if sound is not None else None
                 if tempo is None:
-                    per_minute = next(
-                        (
-                            _text(node, "per-minute")
-                            for node in element.iter()
-                            if _local(node.tag) == "metronome"
-                        ),
+                    metronome = next(
+                        (node for node in element.iter() if _local(node.tag) == "metronome"),
                         None,
                     )
-                    if per_minute:
-                        tempo = float(per_minute)
+                    if metronome is not None:
+                        tempo = _metronome_quarter_bpm(metronome)
+                        if tempo is None:
+                            warnings.append("MusicXML non-numeric metronome marking requires review")
                 offset = _text(element, "offset")
                 event_q = cursor_q + (float(offset) / divisions if offset else 0.0)
                 if tempo and tempo > 0:
