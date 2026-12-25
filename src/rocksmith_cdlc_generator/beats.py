@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Protocol
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class BeatEvent(BaseModel):
@@ -18,6 +18,21 @@ class BeatEvent(BaseModel):
     inferred: bool = False  # appended at the recent tempo past the last detected beat
 
 
+class MeterChange(BaseModel):
+    """Written meter effective at a measure boundary; opening meter is on TempoMap."""
+
+    model_config = ConfigDict(frozen=True)
+    measure: int = Field(ge=2)
+    numerator: int = Field(ge=1)
+    denominator: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def validate_denominator(self) -> "MeterChange":
+        if self.denominator & (self.denominator - 1):
+            raise ValueError("meter denominator must be a power of two")
+        return self
+
+
 class TempoMap(BaseModel):
     schema_version: int = 1
     engine: str
@@ -26,13 +41,41 @@ class TempoMap(BaseModel):
     time_signature_numerator: int = Field(default=4, ge=1)
     time_signature_denominator: int = Field(default=4, ge=1)
     beats: list[BeatEvent]
+    meter_changes: list[MeterChange] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_monotonic_timestamps(self) -> "TempoMap":
         times = [beat.time for beat in self.beats]
         if any(current <= previous for previous, current in zip(times, times[1:])):
             raise ValueError("Beat timestamps must be strictly increasing")
+        if self.meter_changes:
+            measures = [change.measure for change in self.meter_changes]
+            if measures != sorted(set(measures)):
+                raise ValueError("meter changes must be unique and ordered by measure")
+            starts = {beat.measure for beat in self.beats if beat.beat == 1 and beat.is_downbeat}
+            if any(measure not in starts for measure in measures):
+                raise ValueError("meter change requires a downbeat at its measure")
+            for beat in self.beats:
+                numerator, _ = self.meter_at_measure(beat.measure)
+                if beat.beat > numerator or beat.is_downbeat != (beat.beat == 1):
+                    raise ValueError("beat conflicts with explicit meter")
+            for previous, current in zip(self.beats, self.beats[1:]):
+                numerator, _ = self.meter_at_measure(previous.measure)
+                expected = (previous.measure + 1, 1) if previous.beat == numerator else (previous.measure, previous.beat + 1)
+                if (current.measure, current.beat) != expected:
+                    raise ValueError("beat sequence conflicts with explicit meter")
         return self
+
+    def meter_at_measure(self, measure: int) -> tuple[int, int]:
+        for change in reversed(self.meter_changes):
+            if change.measure <= measure:
+                return change.numerator, change.denominator
+        return self.time_signature_numerator, self.time_signature_denominator
+
+    def written_beat_duration_seconds(self, beat: BeatEvent) -> float:
+        """Duration at quarter-note BPM, using the active written denominator."""
+        _, denominator = self.meter_at_measure(beat.measure)
+        return 60.0 / beat.bpm * (4.0 / denominator)
 
     @property
     def median_bpm(self) -> float | None:

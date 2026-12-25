@@ -203,3 +203,18 @@ def test_click_window_preserves_tail_and_reuses_quiet_blocks(tmp_path: Path) -> 
         assert tail == whole[-len(quiet):]
     finally:
         transport.close()
+
+
+def test_reviewed_mixed_meter_keeps_quarter_note_bpm(tmp_path: Path) -> None:
+    from rocksmith_cdlc_generator.beats import MeterChange
+    from rocksmith_cdlc_generator.deterministic_tempo_map import build_deterministic_tempo_map
+    from rocksmith_cdlc_generator.timing_review import reviewed_tempo_map
+
+    project = _project(tmp_path)
+    grid = build_deterministic_tempo_map(measure_count=2, bpm=180,
+        meter_changes=[MeterChange(measure=2, numerator=7, denominator=8)])
+    write_tempo_map(grid, project / "analysis" / "tempo_map.json")
+    load_reviewed_timing(project, create=True)
+    reviewed = reviewed_tempo_map(project)
+    assert reviewed.meter_changes == grid.meter_changes
+    assert [beat.bpm for beat in reviewed.beats] == pytest.approx([180] * 11)

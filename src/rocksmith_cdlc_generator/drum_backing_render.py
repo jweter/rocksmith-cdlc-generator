@@ -74,11 +74,11 @@ def render_drum_backing_wav(
     beats_per_measure = tempo_map.time_signature_numerator
     count_in_seconds = count_in_offset_seconds(tempo_map, count_in_measures)
     first_beat = tempo_map.beats[0]
-    seconds_per_beat = 60.0 / first_beat.bpm * (4.0 / tempo_map.time_signature_denominator)
+    seconds_per_beat = tempo_map.written_beat_duration_seconds(first_beat)
     count_in_beats = count_in_measures * beats_per_measure
 
     last_beat = tempo_map.beats[-1]
-    last_spb = 60.0 / last_beat.bpm * (4.0 / tempo_map.time_signature_denominator)
+    last_spb = tempo_map.written_beat_duration_seconds(last_beat)
     total_seconds = count_in_seconds + last_beat.time + last_spb + trailing_seconds
     buffer = array("h", [0]) * (int(math.ceil(total_seconds * sample_rate_hz)) + 1)
 

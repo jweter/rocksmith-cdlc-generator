@@ -44,7 +44,7 @@ def count_in_offset_seconds(tempo_map: TempoMap, count_in_measures: int) -> floa
         raise ValueError("Tempo map has no beats to render")
 
     first_beat = tempo_map.beats[0]
-    seconds_per_beat = 60.0 / first_beat.bpm * (4.0 / tempo_map.time_signature_denominator)
+    seconds_per_beat = tempo_map.written_beat_duration_seconds(first_beat)
     count_in_beats = count_in_measures * tempo_map.time_signature_numerator
     return count_in_beats * seconds_per_beat
 
@@ -103,12 +103,11 @@ def render_click_track_wav(
 
     count_in_seconds = count_in_offset_seconds(tempo_map, count_in_measures)
     first_beat = tempo_map.beats[0]
-    seconds_per_beat = 60.0 / first_beat.bpm * (4.0 / tempo_map.time_signature_denominator)
+    seconds_per_beat = tempo_map.written_beat_duration_seconds(first_beat)
     count_in_beats = count_in_measures * beats_per_measure
 
     last_beat = tempo_map.beats[-1]
-    last_beat_bpm = last_beat.bpm
-    last_seconds_per_beat = 60.0 / last_beat_bpm * (4.0 / tempo_map.time_signature_denominator)
+    last_seconds_per_beat = tempo_map.written_beat_duration_seconds(last_beat)
     end_seconds = last_beat.time + last_seconds_per_beat + trailing_seconds
 
     total_seconds = count_in_seconds + end_seconds
