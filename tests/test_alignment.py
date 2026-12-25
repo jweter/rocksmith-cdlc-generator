@@ -358,3 +358,15 @@ def test_dense_anchor_lookup_does_not_scan_per_note() -> None:
     )
     for position in (0, 0.25, 511, 511.75, 1023, 1024):
         assert _interpolate(anchors, position + 13.9) == pytest.approx(position * 1.01)
+
+
+def test_short_matching_tail_cannot_displace_recording_origin() -> None:
+    from types import SimpleNamespace
+
+    from rocksmith_cdlc_generator.alignment import _choose_audio_start
+
+    source = [i * 0.4 for i in range(17)]
+    times = [i * 0.45 for i in range(13)]
+    times.extend(5.4 + i * 0.4 for i in range(1, 5))
+    grid = SimpleNamespace(beats=[SimpleNamespace(time=t) for t in times])
+    assert _choose_audio_start(source, grid)[0] == 0
