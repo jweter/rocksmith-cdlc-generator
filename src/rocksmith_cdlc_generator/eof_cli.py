@@ -62,6 +62,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--resolve-recording-phase-fixture",
+        type=Path,
+        help="Inspect independently observed EOF landmarks against every complete beat-grid phase; no promotion.",
+    )
+    parser.add_argument(
         "--compare-score",
         type=Path,
         help=(
@@ -172,6 +177,7 @@ def main() -> None:
     operations = [
         args.compare_fixture is not None,
         args.compare_recording_clock_fixture is not None,
+        args.resolve_recording_phase_fixture is not None,
         args.compare_score is not None,
         args.validate_hand_positions is not None,
         args.check_short_note_truncation,
@@ -204,6 +210,14 @@ def main() -> None:
         )
         print(report.model_dump_json(indent=2))
         print(f"Wrote advisory EOF recording-clock report: {destination}")
+        return
+    if args.resolve_recording_phase_fixture is not None:
+        from .eof_recording_phase import inspect_project_recording_phase
+
+        result = inspect_project_recording_phase(args.project, args.resolve_recording_phase_fixture)
+        print(result.model_dump_json(indent=2))
+        if result.status == "blocked":
+            raise SystemExit(2)
         return
     if args.compare_score is not None:
         destination, report = write_project_eof_score_triangulation_report(
