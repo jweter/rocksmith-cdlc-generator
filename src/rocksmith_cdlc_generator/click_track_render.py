@@ -26,12 +26,12 @@ _SUBDIVISIONS_PER_BEAT = {
 
 
 def count_in_offset_seconds(tempo_map: TempoMap, count_in_measures: int) -> float:
-    """Seconds of count-in rendered before ``tempo_map.beats[0].time`` (which is 0.0).
+    """Seconds of count-in rendered before ``tempo_map.beats[0].time``.
 
     ``render_click_track_wav`` shifts its whole output buffer forward by this amount
     so the count-in has room before the chart's own beat 1. That shift is local to the
     rendered WAV: ``tempo_map`` itself (and anything generated from it, such as a
-    Rocksmith XML chart) is unaffected and still starts at time 0.0. A caller that
+    Rocksmith XML chart) is unaffected and retains its original times. A caller that
     pairs this WAV with chart output generated from the same ``tempo_map`` — so the
     chart's note/beat timestamps line up with what's actually playing at that point in
     the audio — must add this same offset to the chart's timestamps before pairing
@@ -82,11 +82,8 @@ def render_click_track_wav(
     Every click in this WAV — count-in and chart beats alike — is positioned from
     the same beat-interval arithmetic, so the clicks cannot drift relative to *each
     other* within the file. That guarantee does not extend to an externally
-    generated chart: ``tempo_map.beats[0].time`` is always ``0.0`` (see
-    deterministic_tempo_map.py), but this render shifts its whole buffer forward so
-    the count-in has room before that origin, landing chart beat 1 at
-    ``count_in_offset_seconds()`` seconds into the file rather than at 0.0. A caller
-    that pairs this WAV with a chart generated from the same ``tempo_map`` must add
+    generated chart: the first beat retains its recording lead-in plus the
+    count-in duration. A caller that pairs this WAV with a chart generated from the same ``tempo_map`` must add
     ``count_in_offset_seconds(tempo_map, count_in_measures)`` to the chart's own
     timestamps first, or the two will be offset by exactly that amount.
     """
@@ -131,7 +128,7 @@ def render_click_track_wav(
         return int(round((count_in_seconds + time_seconds) * sample_rate_hz))
 
     for beat_index in range(count_in_beats, 0, -1):
-        time_seconds = -beat_index * seconds_per_beat
+        time_seconds = first_beat.time - beat_index * seconds_per_beat
         is_downbeat = ((count_in_beats - beat_index) % beats_per_measure) == 0
         click = downbeat_click if is_downbeat else beat_click
         _mix_click_at(buffer, frame_for(time_seconds), click)
