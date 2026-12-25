@@ -21,11 +21,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     show = sub.add_parser("show", help="Show the current verified shared timeline")
     show.add_argument("project", type=Path)
+    meter = sub.add_parser("meter-candidate", help="Inspect written meter against the current recording grid (no promotion)")
+    meter.add_argument("project", type=Path)
     return parser
 
 
 def main() -> None:
     args = build_parser().parse_args()
+    if args.command == "meter-candidate":
+        from .recording_meter_projection import build_project_recording_meter_candidate
+
+        result = build_project_recording_meter_candidate(args.project)
+        print(result.model_dump_json(indent=2))
+        if result.status == "blocked":
+            raise SystemExit(2)
+        return
     if args.command == "promote":
         print(promote_shared_timeline(args.project))
         return

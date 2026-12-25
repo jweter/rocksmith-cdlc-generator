@@ -244,3 +244,26 @@ def test_shared_timeline_becomes_stale_when_confirmed_roles_change(tmp_path: Pat
 
     with pytest.raises(ValueError, match="shared timeline is not current|inherited roles"):
         load_current_shared_timeline(project)
+
+
+def test_project_meter_candidate_reads_current_authority_and_leaves_files_untouched(tmp_path: Path) -> None:
+    from rocksmith_cdlc_generator.beats import BeatEvent, TempoMap, write_tempo_map
+    from rocksmith_cdlc_generator.recording_meter_projection import build_project_recording_meter_candidate
+    from rocksmith_cdlc_generator.source_import import SourceTimeSignatureEvent
+
+    project, _, outputs = _write_project(tmp_path)
+    for output in outputs.values():
+        imported = ImportedSource.read_json(output)
+        imported.ticks_per_beat = 960
+        imported.time_signatures = [SourceTimeSignatureEvent(tick=0,time_seconds=0,numerator=4,denominator=4)]
+        imported.write_json(output)
+    promote_shared_timeline(project)
+    grid_path = project / "analysis" / "tempo_map.json"
+    write_tempo_map(TempoMap(engine="fixture",beats=[BeatEvent(time=2+i*.5,beat=i+1,measure=1,
+        bpm=120,confidence=.9,is_downbeat=i==0) for i in range(4)]),grid_path)
+    before = grid_path.read_bytes()
+    result = build_project_recording_meter_candidate(project)
+    assert result.status == "candidate", result.reason
+    assert grid_path.read_bytes() == before
+    outputs[ArrangementRole.bass].write_text("{}",encoding="utf-8")
+    assert build_project_recording_meter_candidate(project).status == "blocked"
