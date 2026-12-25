@@ -109,7 +109,12 @@ class EOFProjectRecordingClockReport(BaseModel):
 
     @property
     def matched(self) -> bool:
-        return self.comparison.max_abs_error_seconds <= self.timing_tolerance_seconds
+        # A persisted comparison may predate distinct-landmark classification.
+        return (
+            self.comparison.classification != "insufficient"
+            and len({item.source_time_seconds for item in self.comparison.results}) >= 2
+            and self.comparison.max_abs_error_seconds <= self.timing_tolerance_seconds
+        )
 
 
 def _track_for_alignment(source: ImportedSource, alignment: AlignmentReport) -> SourceTrack:
@@ -200,7 +205,7 @@ def compare_source_to_eof_recording_clock(
     deltas = [item.delta_seconds for item in results]
     absolute = [item.abs_delta_seconds for item in results]
     spread = max(deltas) - min(deltas) if len(deltas) > 1 else 0.0
-    if len(deltas) < 2:
+    if len({item.source_time_seconds for item in results}) < 2:
         classification: Literal["insufficient", "constant_offset", "drift"] = "insufficient"
     elif spread <= _CONSTANT_OFFSET_SPREAD_SECONDS:
         classification = "constant_offset"
