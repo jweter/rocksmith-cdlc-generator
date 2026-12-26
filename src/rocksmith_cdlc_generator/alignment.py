@@ -256,7 +256,9 @@ def align_source_to_tempo_map(
     # remain viable; explicit owner or independently supported phase
     # refinement is required before timing becomes verification authority.
     phase_ambiguous = phase_candidates > 1
-    if phase_ambiguous:
+    # A forced start has no competitor, but also no independent phase evidence.
+    phase_unverified = phase_ambiguous or any(w.startswith("SINGLE_PHASE_CANDIDATE:") for w in warnings)
+    if phase_unverified:
         confidence = min(confidence, 0.59)
 
     regions: list[AlignmentRegion] = []
@@ -276,7 +278,7 @@ def align_source_to_tempo_map(
                 max_abs_residual_seconds=max(region_abs),
                 confidence=(
                     min(0.59, max(0.0, min(1.0, region_mean_conf * region_factor)))
-                    if phase_ambiguous
+                    if phase_unverified
                     else max(0.0, min(1.0, region_mean_conf * region_factor))
                 ),
             )

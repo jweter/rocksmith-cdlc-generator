@@ -388,3 +388,16 @@ def test_full_window_limit_reports_unverified_origin_without_inventing_ties() ->
     assert (start, count) == (0, 2)
     assert not any(w.startswith("SINGLE_PHASE_CANDIDATE:") for w in warnings)
     assert any(w.startswith("REPEATED_PHASE_AMBIGUITY:") for w in warnings)
+
+
+def test_forced_origin_requires_explicit_confirmation_for_high_confidence() -> None:
+    grid = _tempo_map()
+    grid.beats = grid.beats[:8]
+    auto = align_source_to_tempo_map(_source(), grid, source_path=Path("bass.json"), track_index=2)
+    assert not auto.phase_ambiguous
+    assert auto.confidence <= 0.59
+    assert all(region.confidence <= 0.59 for region in auto.regions)
+    explicit = align_source_to_tempo_map(
+        _source(), grid, source_path=Path("bass.json"), track_index=2, audio_beat_index=0
+    )
+    assert explicit.confidence > 0.70
