@@ -129,3 +129,72 @@ def test_full_activity_log_remains_reachable_without_expanding_details():
         activity.options["command"]()
     assert selected == [app.log_tab]
     assert app.live_diagnostics_text.winfo_manager() == ""
+
+
+def test_recognition_control_requests_cancel_and_restores_after_worker_stops(tmp_path):
+    from rocksmith_cdlc_generator.score_measure_recognition import ScoreMeasureRecognitionCancelled
+
+    app = _app()
+    app.project = tmp_path
+    app._busy = False
+    app._recognition_cancellation = None
+    app._active_diagnostic_task = ""
+    statuses = []
+    log = []
+    queued = []
+    captured = {}
+    app.status_var = SimpleNamespace(set=statuses.append)
+    app._log = log.append
+    app.refresh_project = lambda: statuses.append("refreshed")
+    app.after = lambda _delay, callback: queued.append(callback)
+
+    def parent_busy(_app, busy, message=None):
+        _app._busy = busy
+        if message:
+            statuses.append(message)
+
+    def start(label, operation, completed, failed, guard):
+        app._set_busy(True, label)
+        captured.update(operation=operation, completed=completed, failed=failed, guard=guard)
+        return True
+
+    def recognize(_project, **kwargs):
+        kwargs["progress"]("stale heartbeat")
+        kwargs["cancellation"].check()
+        raise AssertionError("cancelled recognition must not complete")
+
+    app._run_background = start
+    with (
+        patch.object(desktop.GuidedDesktopApp, "_set_busy", parent_busy),
+        patch.object(desktop, "is_printed_score_project", return_value=True),
+        patch.object(desktop.simpledialog, "askinteger", side_effect=[2, 1, 1]),
+        patch.object(desktop.simpledialog, "askstring", return_value="local-test-model"),
+        patch.object(desktop, "recognize_printed_score_for_review", side_effect=recognize),
+        patch.object(desktop.messagebox, "showerror") as showerror,
+    ):
+        button = app._recognition_button
+        assert button.options["text"] == "Recognize…"
+        button.options["command"]()
+        assert button.options["text"] == "Cancel Recognition"
+        assert button.options["state"] == "normal"
+        button.options["command"]()
+        assert button.options["state"] == "disabled"
+        assert app._recognition_cancellation.requested
+        assert "Cancellation requested" in statuses[-1]
+        assert app._busy  # Until the worker actually exits.
+        try:
+            captured["operation"]()
+        except ScoreMeasureRecognitionCancelled as exc:
+            queued.pop()()
+            assert "Cancellation requested" in statuses[-1]
+            app._background_failed(exc, "not an unexpected error")
+            captured["failed"](exc)
+        else:
+            raise AssertionError("worker failed to honor the cancellation")
+        assert button.options["text"] == "Recognize…"
+        assert button.options["state"] == "normal"
+        assert app._recognition_cancellation is None
+        assert not app._busy
+        assert "cancelled" in statuses[-1]
+        assert all("ERROR" not in line for line in log)
+        showerror.assert_not_called()
