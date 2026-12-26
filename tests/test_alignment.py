@@ -332,8 +332,9 @@ def test_phase_count_uses_minimum_not_selected_start(monkeypatch):
                   bpm=120, confidence=1.0, is_downbeat=i % 4 == 0)
         for i in range(7)
     ]
+    # Five source beats fit at exactly three full-window starts in seven audio beats.
     start, warnings, count = a._choose_audio_start(
-        [i * 0.5 for i in range(7)], TempoMap(engine="synthetic", beats=beats)
+        [i * 0.5 for i in range(5)], TempoMap(engine="synthetic", beats=beats)
     )
     assert start == 0
     assert warnings
@@ -358,3 +359,45 @@ def test_dense_anchor_lookup_does_not_scan_per_note() -> None:
     )
     for position in (0, 0.25, 511, 511.75, 1023, 1024):
         assert _interpolate(anchors, position + 13.9) == pytest.approx(position * 1.01)
+
+
+def test_short_matching_tail_cannot_displace_recording_origin() -> None:
+    from types import SimpleNamespace
+
+    from rocksmith_cdlc_generator.alignment import _choose_audio_start
+
+    source = [i * 0.4 for i in range(17)]
+    times = [i * 0.45 for i in range(13)]
+    times.extend(5.4 + i * 0.4 for i in range(1, 5))
+    grid = SimpleNamespace(beats=[SimpleNamespace(time=t) for t in times])
+    assert _choose_audio_start(source, grid)[0] == 0
+
+
+def test_full_window_limit_reports_unverified_origin_without_inventing_ties() -> None:
+    from types import SimpleNamespace
+
+    from rocksmith_cdlc_generator.alignment import _choose_audio_start
+
+    source = [i * 0.5 for i in range(17)]
+    grid = SimpleNamespace(beats=[SimpleNamespace(time=t) for t in source])
+    start, warnings, count = _choose_audio_start(source, grid)
+    assert (start, count) == (0, 1)
+    assert any(w.startswith("SINGLE_PHASE_CANDIDATE:") for w in warnings)
+    grid.beats.append(SimpleNamespace(time=8.5))
+    start, warnings, count = _choose_audio_start(source, grid)
+    assert (start, count) == (0, 2)
+    assert not any(w.startswith("SINGLE_PHASE_CANDIDATE:") for w in warnings)
+    assert any(w.startswith("REPEATED_PHASE_AMBIGUITY:") for w in warnings)
+
+
+def test_forced_origin_requires_explicit_confirmation_for_high_confidence() -> None:
+    grid = _tempo_map()
+    grid.beats = grid.beats[:8]
+    auto = align_source_to_tempo_map(_source(), grid, source_path=Path("bass.json"), track_index=2)
+    assert not auto.phase_ambiguous
+    assert auto.confidence <= 0.59
+    assert all(region.confidence <= 0.59 for region in auto.regions)
+    explicit = align_source_to_tempo_map(
+        _source(), grid, source_path=Path("bass.json"), track_index=2, audio_beat_index=0
+    )
+    assert explicit.confidence > 0.70

@@ -138,7 +138,9 @@ def _window_score(source_beats: list[float], audio_times: list[float], start: in
 
 def _choose_audio_start(source_beats: list[float], tempo_map: TempoMap) -> tuple[int, list[str], int]:
     audio_times = [beat.time for beat in tempo_map.beats]
-    max_start = min(32, max(0, len(audio_times) - 5))
+    # A short matching tail must not outrank an onset scored on more intervals.
+    window_beats = min(17, len(source_beats), len(audio_times))
+    max_start = min(32, len(audio_times) - window_beats)
     scores = [(start, _window_score(source_beats, audio_times, start)) for start in range(max_start + 1)]
     scores = [item for item in scores if item[1] != float("inf")]
     if not scores:
@@ -157,6 +159,11 @@ def _choose_audio_start(source_beats: list[float], tempo_map: TempoMap) -> tuple
 
     warnings: list[str] = []
     equivalent = len(tied)
+    if len(scores) == 1:
+        warnings.append(
+            "SINGLE_PHASE_CANDIDATE: only one full comparison window fits; "
+            "the recording start is unverified. Check the first playable beat."
+        )
     if equivalent > 1:
         warnings.append(
             "REPEATED_PHASE_AMBIGUITY: automatic audio start-beat selection is "
@@ -249,7 +256,9 @@ def align_source_to_tempo_map(
     # remain viable; explicit owner or independently supported phase
     # refinement is required before timing becomes verification authority.
     phase_ambiguous = phase_candidates > 1
-    if phase_ambiguous:
+    # A forced start has no competitor, but also no independent phase evidence.
+    phase_unverified = phase_ambiguous or any(w.startswith("SINGLE_PHASE_CANDIDATE:") for w in warnings)
+    if phase_unverified:
         confidence = min(confidence, 0.59)
 
     regions: list[AlignmentRegion] = []
@@ -269,7 +278,7 @@ def align_source_to_tempo_map(
                 max_abs_residual_seconds=max(region_abs),
                 confidence=(
                     min(0.59, max(0.0, min(1.0, region_mean_conf * region_factor)))
-                    if phase_ambiguous
+                    if phase_unverified
                     else max(0.0, min(1.0, region_mean_conf * region_factor))
                 ),
             )
