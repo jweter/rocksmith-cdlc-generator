@@ -51,6 +51,11 @@ printed_score_recognition_progress:
   cancellation: "Cooperative Cancel Recognition control stops before publishing a new candidate, after any in-flight local request returns or times out. Once candidate saving begins, cancellation is declined; existing artifacts and review-required authority are preserved."
   limitations: "Synthetic transport regression only; no real Ollama or packaged Windows acceptance, no immediate remote request termination or recognition authority change."
 
+printed_score_recognition_diagnostics:
+  tracking_issue: 562
+  behavior: "If private diagnostic persistence fails after structured schema retry exhaustion, preserve the original measure/stage/field-specific rejection and report that the diagnostics could not be saved, without exposing the project path."
+  limitations: "Synthetic Windows filesystem failure regression; existing schema validation and review authority remain unchanged. Packaged local-model acceptance is still pending."
+
 unattended_audio_quality_triage:
   issue: 612
   status: "MERGED PR #785 at c7527c9db395bb519311fc2ec5bbb7ec33989817; 2403 Python tests and exact-head Windows Desktop/PSARC bridge green, P2 review repaired and resolved; exact main CI artifact installed on Azathoth"

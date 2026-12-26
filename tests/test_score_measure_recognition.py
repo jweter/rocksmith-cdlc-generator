@@ -423,6 +423,37 @@ def test_out_of_range_x_coordinate_exhaustion_writes_private_diagnostics(tmp_pat
         assert "image" not in json.dumps(attempt).lower()
 
 
+def test_schema_rejection_survives_unavailable_private_diagnostics(tmp_path: Path) -> None:
+    project = _register_page(tmp_path)
+    # A file in place of the diagnostics directory is a real, portable I/O failure.
+    blocker = project / "derived" / "printed-score" / "recognition" / "diagnostics"
+    blocker.parent.mkdir(parents=True, exist_ok=True)
+    blocker.write_text("keep this file", encoding="utf-8")
+
+    def transport(_url: str, payload: dict, _timeout: float) -> dict:
+        if payload["format"].get("title") == "VisionTabMeasureResponse":
+            return _body(_tab_payload())
+        bad = _rhythm_payload()
+        bad["events"][2]["x"] = 5.0
+        return _body(bad)
+
+    with pytest.raises(ScoreMeasureRecognitionError) as rejected:
+        recognize_score_measure_candidates(
+            project,
+            2,
+            limit=1,
+            expected_system_count=1,
+            transport=transport,
+        )
+
+    message = str(rejected.value)
+    assert "Measure 1 notation pass failed structured recognition after one retry" in message
+    assert "events.2.x" in message
+    assert "Private failure diagnostics could not be saved." in message
+    assert str(project) not in message
+    assert blocker.read_text(encoding="utf-8") == "keep this file"
+
+
 def test_marginal_out_of_range_x_coordinate_is_repaired_after_retry_exhaustion(tmp_path: Path) -> None:
     """Issue #562: a real local-model response repeated the same marginally out-of-range
 
