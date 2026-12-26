@@ -40,6 +40,53 @@ class ScoreMeasureRecognitionError(RuntimeError):
     pass
 
 
+class ScoreMeasureRecognitionCancelled(ScoreMeasureRecognitionError):
+    """The user cancelled before candidate publication."""
+
+
+class RecognitionCancellation:
+    """One recognition pass; cancel only before its final candidate save begins.
+
+    The existing blocking transport is allowed to return or time out. A lock
+    defines the publication boundary so an accepted cancellation never races
+    with the final candidate write.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._requested = False
+        self._saving = False
+
+    def request(self) -> bool:
+        with self._lock:
+            if self._saving:
+                return False
+            self._requested = True
+            return True
+
+    @property
+    def requested(self) -> bool:
+        with self._lock:
+            return self._requested
+
+    def check(self) -> None:
+        if self.requested:
+            raise ScoreMeasureRecognitionCancelled("Printed-score recognition cancelled; no new candidate was saved.")
+
+    def begin_save(self) -> None:
+        with self._lock:
+            if self._requested:
+                raise ScoreMeasureRecognitionCancelled(
+                    "Printed-score recognition cancelled; no new candidate was saved."
+                )
+            self._saving = True
+
+
+def _check_cancellation(cancellation: RecognitionCancellation | None) -> None:
+    if cancellation is not None:
+        cancellation.check()
+
+
 class SchemaValidationError(ScoreMeasureRecognitionError):
     """A structured response failed pydantic validation with an actionable per-field defect."""
 
@@ -573,16 +620,19 @@ def _request_schema_with_retry(
     progress: RecognitionProgress | None,
     heartbeat_seconds: float = 15.0,
     project_dir: Path | None = None,
+    cancellation: RecognitionCancellation | None = None,
 ) -> ResponseModel:
     current_prompt = prompt
     last_error: ScoreMeasureRecognitionError | None = None
     failed_attempts: list[dict[str, object]] = []
     for attempt in (1, 2):
+        _check_cancellation(cancellation)
         if attempt == 2:
             _emit_progress(
                 progress,
                 f"{progress_label}: retrying {stage} after malformed structured response…",
             )
+        _check_cancellation(cancellation)
         try:
             body = _call_with_heartbeat(
                 lambda: post(
@@ -601,9 +651,11 @@ def _request_schema_with_retry(
                 heartbeat_seconds=heartbeat_seconds,
             )
         except ScoreMeasureRecognitionError as exc:
+            _check_cancellation(cancellation)
             raise ScoreMeasureRecognitionError(
                 f"Measure {measure_number} {stage} request failed: {exc}"
             ) from exc
+        _check_cancellation(cancellation)
         try:
             return _parse_schema_response(body, response_model)
         except ScoreMeasureRecognitionError as exc:
@@ -620,6 +672,7 @@ def _request_schema_with_retry(
                 }
             )
             current_prompt = _retry_prompt_for_failure(prompt, exc)
+    _check_cancellation(cancellation)
     assert last_error is not None
     if isinstance(last_error, SchemaValidationError):
         repair = _attempt_representational_x_repair(body, response_model, last_error)
@@ -628,6 +681,7 @@ def _request_schema_with_retry(
             for note in repair_notes:
                 _emit_progress(progress, f"{progress_label}: {stage} {note}")
             return result
+    _check_cancellation(cancellation)
     if project_dir is not None:
         _write_recognition_failure_diagnostics(
             project_dir,
@@ -804,6 +858,7 @@ def recognize_score_measure_candidates(
     heartbeat_seconds: float = 15.0,
     transport: JsonTransport | None = None,
     progress: RecognitionProgress | None = None,
+    cancellation: RecognitionCancellation | None = None,
 ) -> PrintedScoreRecognitionCandidateSet:
     """Generate untrusted candidates using independent TAB and notation passes.
 
@@ -818,6 +873,7 @@ def recognize_score_measure_candidates(
         raise ValueError("timeout_seconds must be > 0")
     if heartbeat_seconds < 0:
         raise ValueError("heartbeat_seconds must be >= 0")
+    _check_cancellation(cancellation)
     endpoint = _local_ollama_url(base_url)
     bundle = verify_private_score_bundle(project_dir)
     _emit_progress(progress, f"Page {printed_page}: segmenting notation/TAB measure geometry…")
@@ -828,6 +884,7 @@ def recognize_score_measure_candidates(
         expected_system_count=expected_system_count,
     )
 
+    _check_cancellation(cancellation)
     project_root = Path(project_dir).expanduser().resolve()
     derivative = (project_root / segmentation.derivative_relative_path).resolve()
     if not derivative.is_relative_to(project_root) or not derivative.is_file():
@@ -847,6 +904,7 @@ def recognize_score_measure_candidates(
     with Image.open(derivative) as opened:
         page_image = opened.convert("L")
         for ordinal, measure in enumerate(segmentation.measures, start=1):
+            _check_cancellation(cancellation)
             measure_number = measure.measure_index + 1
             progress_label = f"Measure {ordinal} of {total}"
             if measure_number != ordinal:
@@ -867,6 +925,7 @@ def recognize_score_measure_candidates(
                 progress=progress,
                 heartbeat_seconds=heartbeat_seconds,
                 project_dir=project_root,
+                cancellation=cancellation,
             )
             _emit_progress(
                 progress,
@@ -892,6 +951,7 @@ def recognize_score_measure_candidates(
                 progress=progress,
                 heartbeat_seconds=heartbeat_seconds,
                 project_dir=project_root,
+                cancellation=cancellation,
             )
             rhythm_note_count = sum(event.kind == "note" for event in rhythm.events)
             if rhythm_note_count != len(tab.notes):
@@ -919,7 +979,9 @@ def recognize_score_measure_candidates(
                     progress=progress,
                     heartbeat_seconds=heartbeat_seconds,
                     project_dir=project_root,
+                    cancellation=cancellation,
                 )
+            _check_cancellation(cancellation)
             _emit_progress(progress, f"{progress_label}: reconciling TAB positions with notation timing…")
             response = _reconcile_staged_measure(tab, rhythm, measure_number=measure_number)
             deterministic = _deterministic_warnings(
@@ -946,6 +1008,7 @@ def recognize_score_measure_candidates(
             )
             _emit_progress(progress, f"{progress_label}: candidate ready; continuing…")
 
+    _check_cancellation(cancellation)
     warnings = list(segmentation.warnings)
     warnings.extend(
         f"measure_{measure.measure_index}:{warning}"
@@ -971,6 +1034,8 @@ def recognize_score_measure_candidates(
         / PRIVATE_RECOGNITION_RELATIVE_PATH
         / f"page-{printed_page:03d}-{segmentation.derivative_sha256[:12]}-candidates.json"
     )
+    if cancellation is not None:
+        cancellation.begin_save()
     result.write_json(destination)
     _emit_progress(progress, f"Page {printed_page}: recognition complete; opening human review…")
     return result

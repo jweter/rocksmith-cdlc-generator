@@ -23,7 +23,11 @@ from .printed_score_desktop_actions import (
 from .printed_score_project import create_printed_score_project, is_printed_score_project
 from .printed_score_project_dialog import ask_printed_score_project_request
 from .printed_score_review_ui import open_printed_score_review
-from .score_measure_recognition import PRIVATE_RECOGNITION_RELATIVE_PATH
+from .score_measure_recognition import (
+    PRIVATE_RECOGNITION_RELATIVE_PATH,
+    RecognitionCancellation,
+    ScoreMeasureRecognitionCancelled,
+)
 from .song_readiness import SongReadiness
 
 
@@ -39,6 +43,7 @@ class LiveDiagnosticsGuidedDesktopApp(GuidedDesktopApp):
         self._active_diagnostic_task = ""
         self._last_workflow_diagnostic = ""
         self._diagnostic_project_load_in_progress = False
+        self._recognition_cancellation: RecognitionCancellation | None = None
         super().__init__()
         apply_desktop_theme(self)
         polish_widget_tree(self)
@@ -129,11 +134,12 @@ class LiveDiagnosticsGuidedDesktopApp(GuidedDesktopApp):
             text="New Score Project…",
             command=self._create_printed_score_project,
         ).pack(side="left")
-        ttk.Button(
+        self._recognition_button = ttk.Button(
             score_actions,
             text="Recognize…",
             command=self._recognize_printed_score,
-        ).pack(side="left", padx=(6, 0))
+        )
+        self._recognition_button.pack(side="left", padx=(6, 0))
         ttk.Button(
             score_actions,
             text="Review…",
@@ -239,7 +245,19 @@ class LiveDiagnosticsGuidedDesktopApp(GuidedDesktopApp):
             failed,
         )
 
+    def _cancel_printed_score_recognition(self) -> None:
+        cancellation = self._recognition_cancellation
+        if cancellation is None:
+            return
+        self._recognition_button.configure(state="disabled")
+        if cancellation.request():
+            self._set_busy(True, "Cancellation requested; waiting for the current local request to finish or time out…")
+        else:
+            self._set_busy(True, "Candidate saving has already started; finishing recognition…")
+
     def _recognize_printed_score(self) -> None:
+        if self._busy:
+            return
         if self.project is None or not is_printed_score_project(self.project):
             messagebox.showinfo(
                 APP_TITLE,
@@ -286,14 +304,23 @@ class LiveDiagnosticsGuidedDesktopApp(GuidedDesktopApp):
         if expected_systems is None:
             return
 
+        if self._busy or self.project is None:
+            return
         project = self.project
+        cancellation = RecognitionCancellation()
+        self._recognition_cancellation = cancellation
 
         def is_current_project() -> bool:
             return self.project is not None and self.project.resolve() == project.resolve()
 
         def report_progress(message: str) -> None:
             def update_status() -> None:
-                if is_current_project() and getattr(self, "_busy", False):
+                if (
+                    is_current_project()
+                    and self._recognition_cancellation is cancellation
+                    and not cancellation.requested
+                    and getattr(self, "_busy", False)
+                ):
                     self._set_busy(True, message)
 
             self.after(0, update_status)
@@ -305,13 +332,15 @@ class LiveDiagnosticsGuidedDesktopApp(GuidedDesktopApp):
             self._show_printed_score_review(candidate_path)
 
         def failed(error: Exception) -> None:
+            if isinstance(error, ScoreMeasureRecognitionCancelled):
+                return
             messagebox.showerror(
                 APP_TITLE,
                 f"Printed-score recognition failed:\n{error}",
                 parent=self,
             )
 
-        self._run_background(
+        started = self._run_background(
             f"Recognizing printed score page {page} locally with {model}…",
             lambda: recognize_printed_score_for_review(
                 project,
@@ -320,11 +349,20 @@ class LiveDiagnosticsGuidedDesktopApp(GuidedDesktopApp):
                 limit=limit,
                 expected_system_count=expected_systems,
                 progress=report_progress,
+                cancellation=cancellation,
             ),
             completed,
             failed,
             is_current_project,
         )
+        if started:
+            self._recognition_button.configure(
+                text="Cancel Recognition",
+                command=self._cancel_printed_score_recognition,
+                state="normal",
+            )
+        else:
+            self._recognition_cancellation = None
 
     def _show_printed_score_review(self, candidate: Path) -> None:
         if self.project is None:
@@ -481,6 +519,11 @@ class LiveDiagnosticsGuidedDesktopApp(GuidedDesktopApp):
         if busy:
             self._active_diagnostic_task = message or "Background operation"
         super()._set_busy(busy, message)
+        if not busy:
+            self._recognition_cancellation = None
+            button = getattr(self, "_recognition_button", None)
+            if button is not None:
+                button.configure(text="Recognize…", command=self._recognize_printed_score, state="normal")
 
     def _background_succeeded(self, result, on_success) -> None:
         label = self._active_diagnostic_task or "Background operation"
@@ -489,6 +532,13 @@ class LiveDiagnosticsGuidedDesktopApp(GuidedDesktopApp):
         super()._background_succeeded(result, on_success)
 
     def _background_failed(self, exc: Exception, details: str) -> None:
+        if isinstance(exc, ScoreMeasureRecognitionCancelled):
+            self._set_busy(False, str(exc))
+            self._log(str(exc))
+            self._active_diagnostic_task = ""
+            self.refresh_project()
+            self.status_var.set(str(exc))
+            return
         label = self._active_diagnostic_task or "Background operation"
         self._log(f"ERROR: {label} failed: {type(exc).__name__}: {exc}")
         self._active_diagnostic_task = ""

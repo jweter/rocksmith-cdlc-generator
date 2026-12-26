@@ -17,6 +17,7 @@ from .printed_score_project import (
 from .score_measure_recognition import (
     PRIVATE_RECOGNITION_RELATIVE_PATH,
     PrintedScoreRecognitionCandidateSet,
+    RecognitionCancellation,
     RecognitionProgress,
     recognize_score_measure_candidates,
 )
@@ -69,6 +70,7 @@ def recognize_printed_score_for_review(
     limit: int = 8,
     expected_system_count: int | None = None,
     progress: RecognitionProgress | None = None,
+    cancellation: RecognitionCancellation | None = None,
 ) -> tuple[PrintedScoreRecognitionCandidateSet, Path]:
     _validate_authorized_page(project_dir, printed_page)
     candidates = recognize_score_measure_candidates(
@@ -78,6 +80,7 @@ def recognize_printed_score_for_review(
         limit=limit,
         expected_system_count=expected_system_count,
         progress=progress,
+        cancellation=cancellation,
     )
     path = recognition_candidate_path(project_dir, candidates)
     if not path.is_file():

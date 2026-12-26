@@ -48,7 +48,8 @@ arrangement_preview_clock_sampling:
 printed_score_recognition_progress:
   tracking_issue: 508
   scope: "Keep the selected measure ordinal and total visible during Ollama heartbeat, schema retry and representational repair; show source measure identity separately when it differs."
-  limitations: "Synthetic transport regression only; no real Ollama or packaged Windows acceptance, no cancellation or recognition authority change."
+  cancellation: "Cooperative Cancel Recognition control stops before publishing a new candidate, after any in-flight local request returns or times out. Once candidate saving begins, cancellation is declined; existing artifacts and review-required authority are preserved."
+  limitations: "Synthetic transport regression only; no real Ollama or packaged Windows acceptance, no immediate remote request termination or recognition authority change."
 
 unattended_audio_quality_triage:
   issue: 612

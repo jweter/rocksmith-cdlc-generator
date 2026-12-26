@@ -749,3 +749,68 @@ def test_progress_retains_work_index_and_source_measure_on_heartbeat_and_retry(
         and "retrying TAB pass" in message
         for message in progress
     )
+
+
+@pytest.mark.parametrize("phase", ["before_start", "first_response", "malformed_response", "before_save"])
+def test_cooperative_cancellation_does_not_publish_candidates(tmp_path: Path, phase: str) -> None:
+    from rocksmith_cdlc_generator import score_measure_recognition as recognition
+
+    project = _register_page(tmp_path)
+    cancellation = recognition.RecognitionCancellation()
+    calls: list[tuple[str, dict, float]] = []
+    transport = _staged_transport(calls)
+    # An existing recognized artifact must not be replaced or removed on cancellation.
+    recognition_dir = project / recognition.PRIVATE_RECOGNITION_RELATIVE_PATH
+    existing = recognize_score_measure_candidates(
+        project, 2, limit=1, expected_system_count=1, transport=transport
+    )
+    destination = recognition_dir / f"page-002-{existing.derivative_sha256[:12]}-candidates.json"
+    previous = destination.read_bytes()
+    calls.clear()
+
+    def cancellable_transport(url: str, payload: dict, timeout: float) -> dict:
+        result = transport(url, payload, timeout)
+        if phase in {"first_response", "malformed_response"} and len(calls) == 1:
+            assert cancellation.request()
+            if phase == "malformed_response":
+                return {"message": {"content": "not JSON"}}
+        return result
+
+    def progress(message: str) -> None:
+        if phase == "before_save" and "saving " in message:
+            assert cancellation.request()
+
+    if phase == "before_start":
+        assert cancellation.request()
+    with pytest.raises(recognition.ScoreMeasureRecognitionCancelled):
+        recognize_score_measure_candidates(
+            project,
+            2,
+            limit=1,
+            expected_system_count=1,
+            transport=cancellable_transport,
+            progress=progress,
+            cancellation=cancellation,
+        )
+    assert len(calls) == {"before_start": 0, "first_response": 1, "malformed_response": 1, "before_save": 2}[phase]
+    assert destination.read_bytes() == previous
+    assert list(recognition_dir.glob("*-candidates.json")) == [destination]
+
+
+def test_cancellation_commit_boundary_declines_late_request(tmp_path: Path) -> None:
+    from rocksmith_cdlc_generator import score_measure_recognition as recognition
+
+    project = _register_page(tmp_path)
+    cancellation = recognition.RecognitionCancellation()
+    outcomes: list[bool] = []
+
+    def progress(message: str) -> None:
+        if "recognition complete" in message:
+            outcomes.append(cancellation.request())
+
+    result = recognize_score_measure_candidates(
+        project, 2, limit=1, expected_system_count=1,
+        transport=_staged_transport([]), progress=progress, cancellation=cancellation,
+    )
+    assert outcomes == [False]
+    assert result.measures[0].review_required
