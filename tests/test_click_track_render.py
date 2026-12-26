@@ -87,7 +87,7 @@ def test_count_in_offset_matches_rendered_chart_downbeat_position(tmp_path: Path
     """A caller must shift a paired chart's timestamps by this exact offset.
 
     `render_click_track_wav` lands the tempo map's own beat 0.0 at
-    `count_in_offset_seconds()` seconds into the WAV, not at the WAV's time 0.0 —
+    `count_in_offset_seconds()` seconds into the WAV, not at the WAV's time 0.0 ???
     the tempo map (and anything generated from it, like a Rocksmith XML chart)
     keeps its own clock starting at 0.0 regardless of count-in. Pairing this WAV
     with an unshifted chart would leave the two offset by exactly this amount, so
@@ -221,3 +221,16 @@ def test_mixed_meter_click_uses_final_denominator_and_opening_count_in(tmp_path:
         assert any(abs(s) > 1000 for s in samples[start:start + round(.025 * rate)])
     # The second-bar downbeat is accented; the next eighth-note pulse is not.
     assert max(abs(s) for s in samples[4*rate:4*rate+1000]) > max(abs(s) for s in samples[round(4.5*rate):round(4.5*rate)+1000])
+
+
+def test_count_in_matches_song_subdivision_grid(tmp_path: Path) -> None:
+    tempo = build_deterministic_tempo_map(measure_count=1, bpm=120.0)
+    path = tmp_path / "grid.wav"
+    render_click_track_wav(tempo, path, count_in_measures=1, subdivision="eighth")
+    samples = _read_samples(path)
+    rate = tempo.sample_rate_hz
+    for beat in range(4):
+        start = round((0.25 + beat * 0.5) * rate)
+        song = start + 2 * rate
+        assert any(samples[start : start + 100])
+        assert samples[start : start + 100] == samples[song : song + 100]

@@ -132,6 +132,9 @@ def render_click_track_wav(
         is_downbeat = ((count_in_beats - beat_index) % beats_per_measure) == 0
         click = downbeat_click if is_downbeat else beat_click
         _mix_click_at(buffer, frame_for(time_seconds), click)
+        for step in range(1, subdivisions_per_beat):
+            onset = time_seconds + seconds_per_beat * step / subdivisions_per_beat
+            _mix_click_at(buffer, frame_for(onset), subdivision_click)
 
     for index, beat in enumerate(tempo_map.beats):
         click = downbeat_click if beat.is_downbeat else beat_click
