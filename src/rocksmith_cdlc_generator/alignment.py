@@ -136,11 +136,14 @@ def _window_score(source_beats: list[float], audio_times: list[float], start: in
     return sqrt(sum(error * error for error in relative_errors) / len(relative_errors))
 
 
+def _max_phase_start(source_count: int, audio_count: int) -> int:
+    return min(32, audio_count - min(17, source_count, audio_count))
+
+
 def _choose_audio_start(source_beats: list[float], tempo_map: TempoMap) -> tuple[int, list[str], int]:
     audio_times = [beat.time for beat in tempo_map.beats]
     # A short matching tail must not outrank an onset scored on more intervals.
-    window_beats = min(17, len(source_beats), len(audio_times))
-    max_start = min(32, len(audio_times) - window_beats)
+    max_start = _max_phase_start(len(source_beats), len(audio_times))
     scores = [(start, _window_score(source_beats, audio_times, start)) for start in range(max_start + 1)]
     scores = [item for item in scores if item[1] != float("inf")]
     if not scores:
@@ -257,7 +260,9 @@ def align_source_to_tempo_map(
     # refinement is required before timing becomes verification authority.
     phase_ambiguous = phase_candidates > 1
     # A forced start has no competitor, but also no independent phase evidence.
-    phase_unverified = phase_ambiguous or any(w.startswith("SINGLE_PHASE_CANDIDATE:") for w in warnings)
+    phase_unverified = phase_ambiguous or (
+        audio_beat_index is None and _max_phase_start(len(source_beats), len(tempo_map.beats)) == 0
+    )
     if phase_unverified:
         confidence = min(confidence, 0.59)
 

@@ -401,3 +401,20 @@ def test_forced_origin_requires_explicit_confirmation_for_high_confidence() -> N
         _source(), grid, source_path=Path("bass.json"), track_index=2, audio_beat_index=0
     )
     assert explicit.confidence > 0.70
+
+
+def test_phase_confidence_independent_of_warning_text(monkeypatch) -> None:
+    import rocksmith_cdlc_generator.alignment as alignment
+
+    choose = alignment._choose_audio_start
+
+    def translated(source, tempo):
+        start, _, count = choose(source, tempo)
+        return start, ["Translated diagnostic"], count
+
+    monkeypatch.setattr(alignment, "_choose_audio_start", translated)
+    grid = _tempo_map()
+    grid.beats = grid.beats[:8]
+    result = align_source_to_tempo_map(_source(), grid, source_path=Path("lead.json"), track_index=2)
+    assert result.confidence <= 0.59
+    assert all(region.confidence <= 0.59 for region in result.regions)
