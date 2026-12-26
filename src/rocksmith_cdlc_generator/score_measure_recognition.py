@@ -682,16 +682,23 @@ def _request_schema_with_retry(
                 _emit_progress(progress, f"{progress_label}: {stage} {note}")
             return result
     _check_cancellation(cancellation)
+    diagnostics_suffix = ""
     if project_dir is not None:
-        _write_recognition_failure_diagnostics(
-            project_dir,
-            measure_number=measure_number,
-            stage=stage,
-            attempts=failed_attempts,
-        )
+        try:
+            _write_recognition_failure_diagnostics(
+                project_dir,
+                measure_number=measure_number,
+                stage=stage,
+                attempts=failed_attempts,
+            )
+        except OSError:
+            # Diagnostic persistence is secondary to the schema rejection.
+            # Report the write failure without exposing private project paths.
+            diagnostics_suffix = " Private failure diagnostics could not be saved."
     detail_suffix = f" Defect(s): {last_error.detail}" if isinstance(last_error, SchemaValidationError) else ""
     raise ScoreMeasureRecognitionError(
-        f"Measure {measure_number} {stage} failed structured recognition after one retry: {last_error}{detail_suffix}"
+        f"Measure {measure_number} {stage} failed structured recognition after one retry: "
+        f"{last_error}{detail_suffix}{diagnostics_suffix}"
     ) from last_error
 
 
