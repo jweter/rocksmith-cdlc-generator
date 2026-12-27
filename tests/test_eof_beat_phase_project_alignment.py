@@ -34,10 +34,14 @@ def _audio_note(start: float) -> NoteEvent:
     )
 
 
-def test_project_alignment_rebuilds_gp_timing_from_audio_beat_phase(tmp_path: Path) -> None:
+@pytest.mark.parametrize("source_layout", ["project-import", "external", "external-decoy"])
+def test_project_alignment_rebuilds_gp_timing_from_audio_beat_phase(
+    tmp_path: Path, source_layout: str
+) -> None:
     project = tmp_path / "song"
     analysis = project / "analysis"
-    sources = project / "sources" / "imported"
+    source_root = project if source_layout == "project-import" else tmp_path / "foreign"
+    sources = source_root / "sources" / "imported"
     analysis.mkdir(parents=True)
     sources.mkdir(parents=True)
 
@@ -119,6 +123,15 @@ def test_project_alignment_rebuilds_gp_timing_from_audio_beat_phase(tmp_path: Pa
         ],
     )
     write_tempo_map(tempo_map, analysis / "tempo_map.json")
+    if source_layout == "external-decoy":
+        # An unrelated project can have a valid but different click lattice.
+        # It must not influence phase report reconstruction.
+        decoy_analysis = source_root / "analysis"
+        decoy_analysis.mkdir()
+        decoy = tempo_map.model_copy(
+            update={"beats": [beat.model_copy(update={"time": beat.time + 0.37}) for beat in tempo_map.beats]}
+        )
+        write_tempo_map(decoy, decoy_analysis / "tempo_map.json")
 
     # Correct first phrase begins at 7.13s. A complete later repeat is present eight beats
     # later; the phase solver must not bind the score origin to that later occurrence.
@@ -141,6 +154,10 @@ def test_project_alignment_rebuilds_gp_timing_from_audio_beat_phase(tmp_path: Pa
     assert refined.anchor_stride_beats == 1
     assert refined.anchors[0].audio_beat_index == 6
     assert refined.anchors[1].audio_beat_index == 7
+    assert all(
+        anchor.audio_time_seconds == tempo_map.beats[anchor.audio_beat_index].time
+        for anchor in refined.anchors
+    )
     assert map_source_time(refined, 4.0) == pytest.approx(7.13, abs=0.001)
     assert map_source_time(refined, 4.25) == pytest.approx(7.38, abs=0.001)
     # Both the early and late complete riff match equally well: preserving

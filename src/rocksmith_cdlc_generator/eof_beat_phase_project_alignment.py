@@ -5,7 +5,7 @@ from statistics import median
 from math import sqrt
 
 from .alignment import AlignmentAnchor, AlignmentRegion, AlignmentReport, _source_beats, map_source_time
-from .beats import read_tempo_map
+from .beats import TempoMap, read_tempo_map
 from .eof_beat_phase_alignment import (
     map_symbolic_beat_to_audio_time,
     solve_beat_phase,
@@ -53,15 +53,17 @@ def _phase_aligned_report(
     source: ImportedSource,
     *,
     source_path: Path,
+    tempo_map: TempoMap,
     audio_beat_start_index: int,
     phase_match_fraction: float,
     phase_mean_error_seconds: float,
     phase_ambiguous: bool = False,
     equivalent_best_phases: int = 1,
 ) -> AlignmentReport:
-    """Rebuild timing so every authoritative audio click is an alignment anchor."""
+    """Rebuild anchors from the same project tempo map used to solve the phase."""
 
-    tempo_map = read_tempo_map(source_path.parent.parent / ".." / "analysis" / "tempo_map.json")
+    # The imported score may live outside the project. Its directory cannot
+    # identify the recording clock, and rereading a map could change authority.
     source_beats = _source_beats(source, baseline.track_index)
     matched = min(len(source_beats), len(tempo_map.beats) - audio_beat_start_index)
     if matched < 4:
@@ -219,6 +221,7 @@ def refine_project_alignment_from_beat_phase(
         baseline,
         source,
         source_path=source_path,
+        tempo_map=tempo_map,
         audio_beat_start_index=solution.audio_beat_start_index,
         phase_match_fraction=solution.matched_onsets / solution.total_onsets,
         phase_mean_error_seconds=solution.mean_abs_error_seconds,
