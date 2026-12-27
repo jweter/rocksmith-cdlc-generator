@@ -24,6 +24,7 @@ owner_uat_2026_12_19:
   tested_build: "Windows desktop v0.1.0 / 8944230e; stopped at 41%"
   verdict: "FAIL; all 14 UAT findings remain open pending proven remediation; no export, package, or gameplay PASS"
   observed: "All three instrument timelines start about 13.9 s late; click ends early, repeated-phase ambiguity unresolved, measure and review counts suspect, modern GP rejected, and failed creation loses the draft."
+  authoritative_tempo_map_candidate: "2026-12-27 issue #431: phase report rebuild uses the same selected project tempo map as phase solving, independent of external score path or unrelated tempo map. Two synthetic regression cases failed on base; 38 focused native tests passed on candidate. No real-song or packaged acceptance; independent CI/review pending."
   repair_order:
     - "UAT-012/013/011 recording-clock, measures and phase; UAT-010 complete beat coverage and confidence."
     - "UAT-004/007/008/005 score format, recovery and metadata."
