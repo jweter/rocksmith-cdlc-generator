@@ -3,6 +3,8 @@ project: rocksmith-cdlc-generator
 updated_at: "2026-12-20"  # #391 step 1 registration and PR #900 continuity reconciliation
 status_source: "Verified repository state plus PROJECT_PLAN.md. This is a continuity cache; live GitHub state, code, CI, and the canonical roadmap outrank it."
 
+latest_change_2026_12_27_recognition_privacy: "Issue #509: structured recognition errors and retry prompts now keep arbitrary model input and extra field names out of visible diagnostics; bounded numeric crop-x evidence remains actionable. Raw failed responses remain in the existing private diagnostic file; packaged local-model acceptance remains open."
+
 product:
   primary_platform: "Windows 11 desktop application"
   primary_surface: "GUI"

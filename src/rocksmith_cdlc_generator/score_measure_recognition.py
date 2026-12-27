@@ -400,11 +400,31 @@ def _extract_response_content(body: dict) -> str:
     return match.group(1).strip() if match else content.strip()
 
 
+# Pydantic locations can contain arbitrary model-generated extra keys. Only
+# the fixed schema vocabulary and list indices may cross the diagnostics boundary.
+_SCHEMA_DIAGNOSTIC_FIELDS = frozenset(
+    {
+        "events", "notes", "confidence", "ambiguity_notes", "x", "string",
+        "fret", "ambiguity", "kind", "beat", "duration_beats", "notated_midi",
+        "techniques",
+    }
+)
+
+
+def _validation_location(item: dict) -> str:
+    return ".".join(
+        str(part)
+        if isinstance(part, int) or (isinstance(part, str) and part in _SCHEMA_DIAGNOSTIC_FIELDS)
+        else "<extra-field>"
+        for part in item.get("loc", ())
+    ) or "<root>"
+
+
 def _validation_summary(exc: Exception) -> str:
     if isinstance(exc, ValidationError):
         parts: list[str] = []
         for item in exc.errors()[:4]:
-            location = ".".join(str(part) for part in item.get("loc", ())) or "<root>"
+            location = _validation_location(item)
             parts.append(f"{location}:{item.get('type', 'invalid')}")
         if parts:
             return ", ".join(parts)
@@ -412,13 +432,24 @@ def _validation_summary(exc: Exception) -> str:
 
 
 def _validation_defect_detail(exc: ValidationError) -> str:
-    """Describe each failed field with its offending value and constraint, for model self-correction."""
+    """Describe validation defects without reproducing untrusted score content."""
 
     parts: list[str] = []
     for item in exc.errors()[:4]:
-        location = ".".join(str(part) for part in item.get("loc", ())) or "<root>"
-        message = item.get("msg", "invalid value")
-        parts.append(f"{location} (got {item.get('input')!r}): {message}")
+        location = _validation_location(item)
+        error_type = item.get("type", "invalid")
+        value = item.get("input")
+        # The normalized crop coordinate is non-musical geometry. Preserve a
+        # bounded numeric value for the existing x-range correction workflow.
+        if (
+            location.endswith(".x")
+            and error_type in {"greater_than_equal", "less_than_equal"}
+            and type(value) in (int, float)
+            and -1_000_000 <= value <= 1_000_000
+        ):
+            parts.append(f"{location} (got {value!r}): {error_type}; expected 0.0 to 1.0")
+        else:
+            parts.append(f"{location}: {error_type}")
     return "; ".join(parts)
 
 
@@ -431,7 +462,7 @@ def _parse_schema_response(body: dict, response_model: type[ResponseModel]) -> R
             f"Local vision model response failed {response_model.__name__}: {_validation_summary(exc)}",
             detail=_validation_defect_detail(exc),
             errors=tuple(exc.errors()),
-        ) from exc
+        ) from None
     except Exception as exc:
         raise ScoreMeasureRecognitionError(
             f"Local vision model response failed {response_model.__name__}: {_validation_summary(exc)}"

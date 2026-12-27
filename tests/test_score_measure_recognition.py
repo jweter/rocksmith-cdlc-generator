@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import threading
 import time
+import traceback
 
 from PIL import Image, ImageDraw
 import pytest
@@ -845,3 +846,46 @@ def test_cancellation_commit_boundary_declines_late_request(tmp_path: Path) -> N
     )
     assert outcomes == [False]
     assert result.measures[0].review_required
+
+
+@pytest.mark.parametrize("failure", ["invalid_value", "extra_key", "invalid_json"])
+def test_schema_retry_exhaustion_does_not_echo_private_response(
+    tmp_path: Path, failure: str
+) -> None:
+    project = _register_page(tmp_path)
+    marker = "SYNTHETIC_PRIVATE_MARKER_FOR_REGRESSION"
+    prompts: list[str] = []
+
+    def transport(_url: str, payload: dict, _timeout: float) -> dict:
+        prompts.append(payload["messages"][0]["content"])
+        if failure == "invalid_json":
+            return {"message": {"content": '{"notes": "' + marker}}
+        bad = _tab_payload()
+        if failure == "invalid_value":
+            bad["notes"] = {"unexpected": marker}
+        else:
+            bad[marker] = "unexpected"
+        return _body(bad)
+
+    with pytest.raises(ScoreMeasureRecognitionError) as rejected:
+        recognize_score_measure_candidates(
+            project, 2, limit=1, expected_system_count=1, transport=transport
+        )
+
+    message = str(rejected.value)
+    assert marker not in "".join(traceback.format_exception(rejected.value))
+    assert "Measure 1 TAB pass failed structured recognition after one retry" in message
+    assert marker not in message
+    expected = {
+        "invalid_value": "notes:list_type",
+        "extra_key": "<extra-field>:extra_forbidden",
+        "invalid_json": "<root>:json_invalid",
+    }
+    assert expected[failure] in message
+    assert len(prompts) == 2
+    assert marker not in prompts[1]
+    diagnostics = (
+        project / "derived" / "printed-score" / "recognition" / "diagnostics"
+        / "measure-001-tab-pass-failure.json"
+    )
+    assert marker in diagnostics.read_text(encoding="utf-8")
