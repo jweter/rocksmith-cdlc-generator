@@ -116,6 +116,9 @@ class _FakeBase:
     def _build_arrangement_preview(self) -> None:
         toolbar = _FakeFrame()
         live_box = _FakeFrame()
+        self.arrangement_preview_header = _FakeFrame()
+        self.arrangement_preview_tab = _FakeFrame()
+        self.arrangement_preview_scroll_canvas = _FakeCanvas()
         self.eof_live_role_combo = _FakeWidget(master=toolbar)
         self.eof_tab_canvas = _FakeWidget(master=live_box)
         self.eof_highway_canvas = _FakeWidget()
@@ -235,3 +238,57 @@ def test_rotate_cw_button_rotates_the_displayed_image_clockwise(monkeypatch, tmp
     # top-right corner -- the left edge has swung to the top, as it does
     # under a real clockwise turn.
     assert rotated.getpixel((3, 0)) == (255, 0, 0)
+
+
+def _header_navigation(harness: _Harness) -> dict[str, _FakeButton]:
+    return {
+        child.kwargs["text"]: child
+        for row in harness.arrangement_preview_header.children
+        for child in row.children
+        if isinstance(child, _FakeButton)
+    }
+
+
+def test_header_jump_opens_reference_and_scrolls_after_layout(monkeypatch) -> None:
+    harness, _ = _build_nav_buttons(monkeypatch)
+    buttons = _header_navigation(harness)
+    events = []
+    canvas = harness.arrangement_preview_scroll_canvas
+    frame = harness.official_tab_reference_frame
+    harness._sync_official_tab_reference = lambda **kwargs: events.append("show")
+    canvas.update_idletasks = lambda: events.append("layout")
+    canvas.bbox = lambda _tag: (0, 0, 800, 2000)
+    canvas.yview_moveto = lambda fraction: events.append(fraction)
+    frame.winfo_ismapped = lambda: harness._official_tab_visible
+    frame.winfo_rooty = lambda: 900
+    harness.arrangement_preview_tab.winfo_rooty = lambda: -100
+
+    buttons["Go to Official TAB"].kwargs["command"]()
+
+    assert harness._official_tab_visible
+    assert harness._official_tab_user_view_choice is True
+    assert events == ["show", "layout", 0.5]
+
+    # A second click navigates without reloading or hiding the active reference.
+    buttons["Go to Official TAB"].kwargs["command"]()
+    assert events == ["show", "layout", 0.5, "layout", 0.5]
+    buttons["Back to preview top"].kwargs["command"]()
+    assert events[-1] == 0.0
+    assert harness._official_tab_visible
+
+
+def test_header_jump_does_not_scroll_when_layout_is_unavailable(monkeypatch) -> None:
+    harness, _ = _build_nav_buttons(monkeypatch)
+    buttons = _header_navigation(harness)
+    harness._official_tab_visible = True
+    canvas = harness.arrangement_preview_scroll_canvas
+    frame = harness.official_tab_reference_frame
+    frame.winfo_ismapped = lambda: True
+    canvas.bbox = lambda _tag: None
+    calls = []
+    canvas.yview_moveto = calls.append
+
+    buttons["Go to Official TAB"].kwargs["command"]()
+
+    assert calls == []
+    assert harness._official_tab_visible
