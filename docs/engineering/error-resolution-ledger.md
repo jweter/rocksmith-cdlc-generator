@@ -366,3 +366,10 @@ Do not add every transient lint error or one-off typo. Add an entry when a failu
 - **Fix:** pass the already-read project TempoMap to the phase report builder. The phase solver, anchors, regions and first-playable evidence share a single recording lattice. Preserve phase ambiguity, confidence cap and review gating; no change to EOF-inspired beat-phase semantics.
 - **Verification:** two newly parameterized synthetic regression cases failed on base; 38 focused native cases passed after the fix, including ordinary imported-source layout and every reconstructed anchor's exact clock identity. Independent CI/review and lawful representative packaged acceptance remain pending.
 - **Prevention rule:** do not infer recording-clock storage from score provenance or reread it between solving and evidence/report construction; explicitly pass the chosen authority snapshot.
+
+## 2026-12-27 ? #509 sanitized recognition failure diagnostics
+
+- **Evidence:** three synthetic malformed response variants failed the privacy assertions on base: invalid composite value, forbidden extra field, and invalid JSON.
+- **Correction:** structured failure summaries and retry instructions use fixed schema names, indices and validation categories; bounded numeric normalized-x geometry remains actionable. Existing private diagnostic storage retains the raw failed response for local investigation, and ordinary exception formatting excludes underlying untrusted input.
+- **Regression:** recognition and CLI tests cover the synthetic failure variants plus the existing fenced response, bounded retry, x repair, private diagnostics and cancellation contracts. No actual score/model run, musical authority or product acceptance is implied.
+- **Prevention:** do not render raw external validation inputs or unknown field names in shared error/progress text; keep private diagnostic evidence separate.
