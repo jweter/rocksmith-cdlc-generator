@@ -245,6 +245,39 @@ class OfficialTabReferenceMixin:
         self.official_tab_canvas.bind("<Configure>", lambda _event: self._draw_official_tab_reference())
         self.official_tab_canvas.bind("<Button-1>", lambda _event: self._seek_official_tab_start())
 
+        # The existing viewer toggle lives deep in the scrollable body. Keep a
+        # direct route to it in the fixed review header, even with no mapped page.
+        if hasattr(self, "arrangement_preview_header"):
+            navigation = ttk.Frame(self.arrangement_preview_header)
+            navigation.pack(fill="x", pady=(0, 4))
+            ttk.Button(
+                navigation, text="Go to Official TAB", command=self._jump_to_official_tab,
+            ).pack(side="left")
+            ttk.Button(
+                navigation, text="Back to preview top", command=self._jump_to_preview_top,
+            ).pack(side="left", padx=(6, 0))
+
+    def _jump_to_official_tab(self) -> None:
+        """Reveal the existing viewer and bring its controls into the viewport."""
+        if not self._official_tab_visible:
+            self._set_official_tab_visible(True, user_choice=True)
+        canvas = self.arrangement_preview_scroll_canvas
+        target = self.official_tab_reference_frame
+        # Showing the reference replaces the highway and changes the scrollregion.
+        # Flush geometry before calculating the target's position within the body.
+        canvas.update_idletasks()
+        bounds = canvas.bbox("all")
+        if not target.winfo_ismapped() or bounds is None:
+            return
+        height = bounds[3] - bounds[1]
+        if height <= 0:
+            return
+        offset = target.winfo_rooty() - self.arrangement_preview_tab.winfo_rooty()
+        canvas.yview_moveto(min(1.0, max(0.0, offset / height)))
+
+    def _jump_to_preview_top(self) -> None:
+        self.arrangement_preview_scroll_canvas.yview_moveto(0.0)
+
     def refresh(self) -> None:
         super().refresh()
         try:

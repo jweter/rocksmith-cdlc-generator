@@ -37,6 +37,7 @@ owner_uat_2026_12_19:
 arrangement_preview_review_header:
   tracking_issue: 563
   scope: "Pin the existing current-review summary, previous/next review and zoom controls above the long scrollable Arrangement Preview body; preserve panel order and callbacks."
+  navigation: "Fixed-header shortcuts reveal the existing Official TAB viewer if needed, then scroll to its controls after layout; return to the preview top without hiding the reference. Existing role selection and image controls remain unchanged."
   limitations: "Layout and callback regressions only; packaged Windows rendering and complete score-only/full-arrangement usability acceptance remain pending. No timing, musical authority or packaging changes."
 
 arrangement_preview_clock_sampling:
