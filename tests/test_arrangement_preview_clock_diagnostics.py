@@ -89,3 +89,15 @@ def test_custom_tolerances_are_respected() -> None:
 
     lenient_report = analyze_playback_clock_samples(samples, speed_tolerance_ratio=5.0)
     assert lenient_report.status == "PASS"
+
+
+def test_boundary_roundoff_does_not_hide_speed_mismatch() -> None:
+    # 0.15 - 0.10 is just below the nominal 50 ms cadence in binary float.
+    report = analyze_playback_clock_samples(_samples([(0.10, 1.0), (0.15, 1.0)]))
+    assert report.status == "FAIL"
+    assert report.anomalies[0].code == "clock_speed_mismatch"
+
+
+def test_genuinely_short_gap_remains_below_speed_diagnostic_cadence() -> None:
+    report = analyze_playback_clock_samples(_samples([(0.10, 1.0), (0.149, 1.0)]))
+    assert report.status == "PASS"

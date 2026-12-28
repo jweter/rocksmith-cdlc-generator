@@ -5,7 +5,11 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from .arrangement_preview_clock_diagnostics import ClockSample, analyze_playback_clock_samples
+from .arrangement_preview_clock_diagnostics import (
+    CLOCK_INTERVAL_EPSILON_SECONDS,
+    ClockSample,
+    analyze_playback_clock_samples,
+)
 from .audio_playback import PlaybackUnavailable, ProjectAudioTransport
 from .desktop_diagnostics import persist_project_diagnostic
 from .desktop_theme import PALETTE
@@ -304,7 +308,7 @@ class PlaybackSongWorkspaceWindow(SongWorkspaceWindow):
             # spuriously coalesced away, which would otherwise silently widen the gap fed to
             # the next comparison.
             elapsed = now - previous.wall_clock_seconds
-            if elapsed < _CLOCK_ANOMALY_CHECK_INTERVAL_SECONDS - 1e-9:
+            if elapsed < _CLOCK_ANOMALY_CHECK_INTERVAL_SECONDS - CLOCK_INTERVAL_EPSILON_SECONDS:
                 return
         sample = ClockSample(wall_clock_seconds=now, position_seconds=position)
         self._last_clock_sample = sample
