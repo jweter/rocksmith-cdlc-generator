@@ -215,3 +215,17 @@ def test_transport_action_resets_clock_before_next_poll(
 
     window._check_playback_clock(0.0)
     assert _diagnostics(tmp_path) == []
+
+
+def test_boundary_roundoff_does_not_discard_admitted_clock_anomaly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window = _window(tmp_path)
+    _patch_clock(monkeypatch, [0.10, 0.15, 0.20])
+    window._check_playback_clock(1.0)
+    window._check_playback_clock(1.0)
+    assert len(_diagnostics(tmp_path)) == 1
+    assert "clock_speed_mismatch" in _diagnostics(tmp_path)[0]["message"]
+
+    window._check_playback_clock(1.0)
+    assert len(_diagnostics(tmp_path)) == 1

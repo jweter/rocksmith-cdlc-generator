@@ -6,6 +6,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 ClockDiagnosticStatus = Literal["PASS", "FAIL"]
 
+# Shared by the live coalescer and analyzer to absorb float subtraction roundoff.
+CLOCK_INTERVAL_EPSILON_SECONDS = 1e-9
+
 
 class ClockSample(BaseModel):
     """One playback-clock observation: wall-clock time paired with reported audio position."""
@@ -98,7 +101,7 @@ def analyze_playback_clock_samples(
             )
             continue
 
-        if wall_delta >= minimum_interval_seconds:
+        if wall_delta >= minimum_interval_seconds - CLOCK_INTERVAL_EPSILON_SECONDS:
             speed_error = abs(position_delta - wall_delta) / wall_delta
             if speed_error > speed_tolerance_ratio:
                 anomalies.append(
